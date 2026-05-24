@@ -388,7 +388,7 @@ def serve(out_dir: Path, port: int, open_browser: bool = True) -> None:
     )
     servers = _bind_server(port, handler)
     # Update the handler class to reference all servers for shutdown
-    handler.all_servers = servers
+    handler.all_servers = servers  # type: ignore[attr-defined]
     bound_port = servers[0].server_address[1]
     url = f"http://127.0.0.1:{bound_port}/"
     log.info("review UI: %s", url)
