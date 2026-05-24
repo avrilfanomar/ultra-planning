@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-05-24
+
+### Fixed
+- Fixed Windows CI test failures for oversized body tests by adding `ConnectionAbortedError` to exception handlers. On Windows, the server closing the connection early raises `ConnectionAbortedError` instead of `BrokenPipeError`.
+- Fixed CI linting and type checking errors: removed unused `MagicMock` import from `test_security_coverage.py` and added type ignore comment for dynamic class attribute in `server.py`.
+
+### Changed
+- Updated GitHub Actions dependencies:
+  - `actions/download-artifact` from 4 to 8
+  - `actions/setup-python` from 5 to 6
+  - `github/codeql-action` from 3 to 4
+
 ## [0.3.1] - 2026-05-24
 
 ### Added
@@ -92,6 +104,7 @@ All notable changes to this project are documented in this file. The format is b
 - WebFetch preflight denies `file://`, `localhost`, `127.0.0.1`, and the AWS IMDS address `169.254.169.254`.
 - Prompts are piped to agents via stdin to prevent argv flag injection.
 
+[0.3.2]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.2
 [0.3.1]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.1
 [0.3.0]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.0
 [0.1.8]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.1.8
