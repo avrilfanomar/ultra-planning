@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-05-24
+
+### Added
+- IPv6 loopback support (`::1`) to review server binding validation. The server now correctly recognizes both `127.0.0.1` and `::1` as localhost addresses.
+- Comprehensive test suite for SSRF protections (`test_security_coverage.py`) covering link-local addresses, IPv6 special addresses, DNS rebinding scenarios, and edge cases.
+
+### Security
+- Enhanced SSRF protections with comprehensive address pattern coverage: added guards for link-local (`169.254.0.0/16`, `fe80::/10`), unique-local (`fc00::/7`), IPv4-mapped IPv6 (`::ffff:127.0.0.1`), and additional localhost formats (`0.0.0.0`, `[::]`, `localhost.`).
+- Review server now validates IPv6 loopback addresses in addition to IPv4 localhost binding.
+
+### Changed
+- Updated documentation in prompt sources (`anthropic.md`, `github.md`, `mcp.md`, `web.md`) to clarify skill/tool/MCP server sourcing behavior.
+- Documented SSRF limitation in opencode preflight agent: the opencode agent's WebFetch implementation does not currently implement SSRF guards, requiring users to trust content from opencode-sourced skills.
+
+### Removed
+- Obsolete tag validation scripts that were no longer in use.
+
 ## [0.3.0] - 2026-05-19
 
 ### Added
@@ -75,6 +92,7 @@ All notable changes to this project are documented in this file. The format is b
 - WebFetch preflight denies `file://`, `localhost`, `127.0.0.1`, and the AWS IMDS address `169.254.169.254`.
 - Prompts are piped to agents via stdin to prevent argv flag injection.
 
+[0.3.1]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.1
 [0.3.0]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.0
 [0.1.8]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.1.8
 [0.1.7]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.1.7
