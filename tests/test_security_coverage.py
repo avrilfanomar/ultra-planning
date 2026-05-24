@@ -276,7 +276,7 @@ def test_put_bundle_rejects_oversized_body(tmp_path: Path) -> None:
             status, resp = _http_put_with_headers(host, port, "/bundle", oversized, headers)
             assert status == 413
             assert b"request body too large" in resp
-        except (BrokenPipeError, urllib.error.URLError) as e:
+        except (BrokenPipeError, ConnectionAbortedError, urllib.error.URLError) as e:
             # Server closed connection early - expected for oversized body
             if isinstance(e, urllib.error.URLError):
                 assert "Broken pipe" in str(e) or "Connection" in str(e)
@@ -322,7 +322,7 @@ def test_post_confirm_rejects_oversized_body(tmp_path: Path) -> None:
         try:
             status, resp = _http_post_with_headers(host, port, "/confirm", oversized, headers)
             assert status == 413
-        except (BrokenPipeError, urllib.error.URLError) as e:
+        except (BrokenPipeError, ConnectionAbortedError, urllib.error.URLError) as e:
             # Server closed connection early - expected for oversized body
             if isinstance(e, urllib.error.URLError):
                 assert "Broken pipe" in str(e) or "Connection" in str(e)
