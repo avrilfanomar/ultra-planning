@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import secrets
+import socket
 import threading
 import time
 import webbrowser
@@ -98,6 +99,7 @@ class _Handler(BaseHTTPRequestHandler):
     out_dir: Path = Path(".")
     token: str = ""
     ratelimiter: TokenBucket | None = None
+    all_servers: list[ThreadingHTTPServer] = []
 
     def log_message(self, format: str, *args: object) -> None:  # silence
         return
@@ -134,8 +136,9 @@ class _Handler(BaseHTTPRequestHandler):
         """Allow same-origin (or no-Origin) requests only, to block CSRF.
 
         The Origin header is optional; same-origin form posts often omit it.
-        When present, it must match http://127.0.0.1:<port> or
-        http://localhost:<port> where <port> is the server's bound port.
+        When present, it must match http://127.0.0.1:<port>,
+        http://[::1]:<port>, or http://localhost:<port> where <port> is the
+        server's bound port.
         """
         origin = self.headers.get("Origin")
         if not origin:
@@ -144,6 +147,7 @@ class _Handler(BaseHTTPRequestHandler):
         port = addr[1] if isinstance(addr, tuple) else 0
         return origin in (
             f"http://127.0.0.1:{port}",
+            f"http://[::1]:{port}",
             f"http://localhost:{port}",
         )
 
@@ -248,12 +252,18 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
-        def _delayed_shutdown(srv: ThreadingHTTPServer) -> None:
+        def _delayed_shutdown(servers: list[ThreadingHTTPServer]) -> None:
             time.sleep(0.1)
-            srv.shutdown()
+            for srv in servers:
+                try:
+                    srv.shutdown()
+                except Exception:
+                    pass
 
+        # Shutdown all servers if we have a reference to them
+        servers_to_shutdown = self.all_servers if self.all_servers else [self.server]
         threading.Thread(
-            target=_delayed_shutdown, args=(self.server,), daemon=True
+            target=_delayed_shutdown, args=(servers_to_shutdown,), daemon=True
         ).start()
 
 
@@ -277,6 +287,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     """
 
     daemon_threads = True
+    address_family = socket.AF_INET  # Default to IPv4
 
     def __init__(self, *args: object, max_inflight: int | None = None, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -310,20 +321,56 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
         t.start()
 
 
-def _bind_server(port: int, handler_cls: type[BaseHTTPRequestHandler]) -> ThreadingHTTPServer:
-    """Bind a BoundedThreadingHTTPServer on 127.0.0.1, falling back to an
-    ephemeral port if the requested one is busy or unusable."""
+class BoundedThreadingHTTPServerIPv6(BoundedThreadingHTTPServer):
+    """IPv6 variant of BoundedThreadingHTTPServer."""
+
+    address_family = socket.AF_INET6
+
+
+def _bind_server(port: int, handler_cls: type[BaseHTTPRequestHandler]) -> list[ThreadingHTTPServer]:
+    """Bind BoundedThreadingHTTPServer(s) on loopback interfaces.
+
+    Returns a list of servers: one for IPv4 (127.0.0.1) and optionally one for
+    IPv6 (::1) if available. Falls back to an ephemeral port if the requested
+    port is busy or unusable.
+
+    This ensures the server is only accessible via loopback on both protocols,
+    preventing external connections on systems that route IPv6 differently.
+    """
+    servers: list[ThreadingHTTPServer] = []
+
+    # Bind IPv4 loopback (127.0.0.1)
     try:
-        return BoundedThreadingHTTPServer(("127.0.0.1", port), handler_cls)
+        ipv4_server = BoundedThreadingHTTPServer(("127.0.0.1", port), handler_cls)
+        servers.append(ipv4_server)
+        bound_port = ipv4_server.server_address[1]
     except OSError as e:
         if e.errno in (errno.EADDRINUSE, errno.EACCES):
             log.warning(
-                "port %d unavailable (%s); binding to an ephemeral port",
+                "IPv4 port %d unavailable (%s); binding to an ephemeral port",
                 port,
                 e.strerror or e,
             )
-            return BoundedThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
-        raise
+            ipv4_server = BoundedThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            servers.append(ipv4_server)
+            bound_port = ipv4_server.server_address[1]
+        else:
+            raise
+
+    # Attempt to bind IPv6 loopback (::1) on the same port
+    # This may fail if IPv6 is not available/configured on the system
+    try:
+        ipv6_server = BoundedThreadingHTTPServerIPv6(("::1", bound_port), handler_cls)
+        servers.append(ipv6_server)
+        log.debug("Bound to IPv6 loopback [::1]:%d", bound_port)
+    except OSError as e:
+        # IPv6 not available - continue with IPv4 only
+        log.debug(
+            "IPv6 loopback binding failed (%s); continuing with IPv4 only",
+            e.strerror or e,
+        )
+
+    return servers
 
 
 def serve(out_dir: Path, port: int, open_browser: bool = True) -> None:
@@ -332,17 +379,45 @@ def serve(out_dir: Path, port: int, open_browser: bool = True) -> None:
     handler = type(
         "BoundHandler",
         (_Handler,),
-        {"out_dir": out_dir, "token": token, "ratelimiter": TokenBucket()},
+        {
+            "out_dir": out_dir,
+            "token": token,
+            "ratelimiter": TokenBucket(),
+            "all_servers": [],  # Will be populated after binding
+        },
     )
-    server = _bind_server(port, handler)
-    bound_port = server.server_address[1]
+    servers = _bind_server(port, handler)
+    # Update the handler class to reference all servers for shutdown
+    handler.all_servers = servers
+    bound_port = servers[0].server_address[1]
     url = f"http://127.0.0.1:{bound_port}/"
     log.info("review UI: %s", url)
+
+    # Start additional servers (e.g., IPv6) in background threads
+    for i, srv in enumerate(servers[1:], start=1):
+        addr = srv.server_address
+        log.debug("Starting additional server on %s:%d", addr[0], addr[1])
+        threading.Thread(
+            target=srv.serve_forever,
+            daemon=False,
+            name=f"review-server-{i}",
+        ).start()
+
     if open_browser:
         threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
     try:
-        server.serve_forever()
+        # Main thread runs the primary server
+        servers[0].serve_forever()
     except KeyboardInterrupt:
         log.warning("review server interrupted, shutting down")
     finally:
-        server.server_close()
+        # Shutdown all servers
+        for srv in servers:
+            try:
+                srv.shutdown()
+            except Exception:
+                pass
+            try:
+                srv.server_close()
+            except Exception:
+                pass
