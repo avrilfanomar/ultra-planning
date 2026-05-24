@@ -48,11 +48,14 @@ def test_keyboard_interrupt_in_review_server_exits_cleanly(
         def serve_forever(self):
             raise KeyboardInterrupt
 
+        def shutdown(self):
+            pass
+
         def server_close(self):
             self.closed = True
 
     fake = _FakeServer()
-    monkeypatch.setattr(srv, "_bind_server", lambda port, handler: fake)
+    monkeypatch.setattr(srv, "_bind_server", lambda port, handler: [fake])
 
     # Should NOT raise — KeyboardInterrupt is caught inside serve().
     srv.serve(bundle_dir, port=0, open_browser=False)

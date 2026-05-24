@@ -277,11 +277,13 @@ def test_serve_falls_back_to_ephemeral_port_when_busy(tmp_path, monkeypatch):
     real_bind = review_server._bind_server
 
     def fake_bind(port, handler_cls):
-        srv = real_bind(port, handler_cls)
-        started["port"] = srv.server_address[1]
-        # Patch serve_forever on this instance to be a no-op.
-        srv.serve_forever = lambda: None  # type: ignore[method-assign]
-        return srv
+        servers = real_bind(port, handler_cls)
+        started["port"] = servers[0].server_address[1]
+        # Patch serve_forever and shutdown on all servers to be no-ops.
+        for srv in servers:
+            srv.serve_forever = (lambda s: lambda: None)(srv)  # type: ignore[method-assign]
+            srv.shutdown = (lambda s: lambda: None)(srv)  # type: ignore[method-assign]
+        return servers
 
     monkeypatch.setattr(review_server, "_bind_server", fake_bind)
     try:
