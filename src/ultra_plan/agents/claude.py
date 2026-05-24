@@ -22,10 +22,41 @@ _PREFLIGHT_SETTINGS: dict = {
             "Edit",
             "NotebookEdit",
             "Bash",
+            # File system access
             "WebFetch(file://*)",
+            # Localhost (named)
             "WebFetch(http://localhost*)",
-            "WebFetch(http://127.0.0.1*)",
+            "WebFetch(https://localhost*)",
+            # IPv4 loopback (127.0.0.0/8 subnet)
+            "WebFetch(http://127.*)",
+            "WebFetch(https://127.*)",
+            # IPv6 loopback
+            "WebFetch(http://[::1]*)",
+            "WebFetch(https://[::1]*)",
+            "WebFetch(http://::1*)",
+            "WebFetch(https://::1*)",
+            # IPv6 link-local (fe80::/10)
+            "WebFetch(http://[fe80::*)",
+            "WebFetch(https://[fe80::*)",
+            "WebFetch(http://fe80::*)",
+            "WebFetch(https://fe80::*)",
+            # IPv6 unique local addresses (fc00::/7)
+            "WebFetch(http://[fc00::*)",
+            "WebFetch(https://[fc00::*)",
+            "WebFetch(http://fc00::*)",
+            "WebFetch(https://fc00::*)",
+            "WebFetch(http://[fd00::*)",
+            "WebFetch(https://[fd00::*)",
+            "WebFetch(http://fd00::*)",
+            "WebFetch(https://fd00::*)",
+            # AWS metadata endpoint (169.254.169.254/32)
             "WebFetch(http://169.254.169.254*)",
+            "WebFetch(https://169.254.169.254*)",
+            # GCP metadata endpoints
+            "WebFetch(http://metadata.google.internal*)",
+            "WebFetch(https://metadata.google.internal*)",
+            "WebFetch(http://metadata.internal*)",
+            "WebFetch(https://metadata.internal*)",
         ],
     },
 }
