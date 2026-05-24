@@ -17,6 +17,18 @@ from ._extract import extract_bundle
 # `allowed_tools` from the caller is enforced via this materialized policy
 # rather than per-invocation CLI flags (opencode has no equivalent of
 # claude's --allowedTools).
+#
+# SECURITY LIMITATION: Unlike Claude's settings.json which supports URL-pattern
+# deny lists (e.g., "WebFetch(http://localhost*)"), opencode.json only supports
+# broad categorical permissions (allow/deny/ask). This means we cannot implement
+# granular SSRF protections (blocking localhost, 127.0.0.0/8, ::1, link-local
+# IPv6, AWS/GCP metadata endpoints, etc.) at the opencode config level.
+#
+# The webfetch permission must remain "allow" for preflight planning to function,
+# but users should be aware that SSRF protections are weaker when using opencode
+# as the preflight agent compared to claude. Environment isolation (scrubbed env,
+# sandboxed tempdir) and denial of file system tools (read/write/edit/bash) remain
+# in effect.
 _PREFLIGHT_CONFIG: dict = {
     "$schema": "https://opencode.ai/config.json",
     "permission": {
@@ -25,7 +37,7 @@ _PREFLIGHT_CONFIG: dict = {
         "edit": "deny",
         "write": "deny",
         "bash": "deny",
-        "webfetch": "allow",
+        "webfetch": "allow",  # No URL-pattern filtering available in opencode
         "websearch": "allow",
         "external_directory": "deny",
     },
