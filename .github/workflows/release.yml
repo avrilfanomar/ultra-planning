@@ -19,7 +19,7 @@ jobs:
     steps:
       # Floating tags; Dependabot will pin by SHA on its next run.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
         uses: actions/setup-python@v6
