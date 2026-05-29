@@ -30,19 +30,20 @@ task ──▶ render prompt ──▶ headless agent ──▶ raw bundle ─�
 ### Phase 2: execution (`execute`)
 
 ```
-bundle.json ──▶ materialize config ──▶ build prompt ──▶ build tool allowlist ──▶ launch agent
-              (settings.json or       (skills +          (mcp__<name>__*         (subprocess)
-               opencode.json)          instructions +     or exact names)
-                                       outcome + plan
-                                       + task)
+bundle.json ──▶ materialize config ──▶ fetch skills ──▶ build prompt ──▶ tool allowlist ──▶ launch agent
+              (settings.json +         (skills/<name>/   (skills +         (mcp__<name>__*    (subprocess)
+               mcp-servers.json,        SKILL.md from     instructions +    per MCP server)
+               or opencode.json)        GitHub)           outcome + plan
+                                                          + task)
 ```
 
 1. `executor.execute_bundle()` loads `bundle.json`.
-2. `agent_setup.build_claude_settings()` / `build_opencode_config()` maps permissions and MCP tools (with `command`/`url`) into the agent's config format, written into the bundle directory.
-3. The execution prompt is assembled in this order: `# Skills` → `# Instructions` (from `prompt_recommendations`) → `# Expected Outcome` → `# Plan` → `# Task`.
-4. The tool allowlist is built from enabled tools: MCP tools become `mcp__<name>__*` wildcards; built-ins keep their exact name.
-5. The agent CLI is launched. Working directory defaults to the bundle directory; `--cwd` overrides it (config file path is still passed explicitly to Claude via `--settings`; for Opencode it is copied to the custom cwd so config discovery works).
-6. `--headless` switches to non-interactive JSON output for CI/automation.
+2. For Claude, `agent_setup.build_claude_settings()` maps permissions into `settings.json` and `build_claude_mcp_config()` maps MCP tools (with `command`/`url`) into `mcp-servers.json`; for Opencode, `build_opencode_config()` writes both permissions and MCP into `opencode.json`. All files land in the bundle directory.
+3. Skill bodies are fetched (best-effort, post-review) into `skills/<name>/` by `skills_fetch.fetch_skills()` so they can be inlined; `--no-fetch-skills` skips this.
+4. The execution prompt is assembled in this order: `# Skills` → `# Instructions` (from `prompt_recommendations`) → `# Expected Outcome` → `# Plan` → `# Task`.
+5. The tool allowlist is built from enabled tools: MCP tools become `mcp__<name>__*` wildcards; `cli`/`lib` tools are install-only and are not added (built-in auto-approval comes from `permissions.allow`).
+6. The agent CLI is launched. Working directory defaults to the bundle directory; `--cwd` overrides it. For Claude, permissions are passed via `--settings` and MCP servers via `--mcp-config mcp-servers.json --strict-mcp-config` (Claude does not read MCP servers from `settings.json`). For Opencode, `opencode.json` is copied to the custom cwd so config discovery works.
+7. `--headless` switches to non-interactive JSON output for CI/automation.
 
 ## Design principles
 
@@ -58,7 +59,7 @@ bundle.json ──▶ materialize config ──▶ build prompt ──▶ build 
 3. Tool allowlist passed to the agent CLI at execute time (`--allowedTools`).
 4. The agent CLI's own permission enforcement from the materialized settings.
 
-**Agent-agnostic bundle format.** The bundle's `permissions.allow/deny`, `tools[].kind` (`mcp`/`builtin`), and `tools[].command|url` are mapped per-agent at execute time. Adding a third agent means implementing `agents/<name>.py:run()`, `agent_setup.build_<name>_config()`, and registering it in `orchestrator.AGENTS` and the CLI choices.
+**Agent-agnostic bundle format.** The bundle's `permissions.allow/deny`, `tools[].kind` (`mcp`/`cli`/`lib`), and `tools[].command|url` are mapped per-agent at execute time. Only `mcp` tools become agent tools; `cli`/`lib` are install-only. Adding a third agent means implementing `agents/<name>.py:run()`, `agent_setup.build_<name>_config()`, and registering it in `orchestrator.AGENTS` and the CLI choices.
 
 ## Bundle schema
 
@@ -67,12 +68,12 @@ bundle.json ──▶ materialize config ──▶ build prompt ──▶ build 
   "task": "string",
   "expected_outcome": "string",
   "skills": [
-    {"name": "...", "source_url": "...", "origin": "anthropic|github|community",
+    {"name": "...", "source_url": "...", "origin": "anthropic|github|local",
      "install": "...", "rationale": "...", "enabled": true}
   ],
   "tools": [
-    {"name": "...", "kind": "mcp|builtin", "source_url": "...",
-     "command": ["npx", "-y", "..."], "url": null,
+    {"name": "...", "kind": "mcp|cli|lib", "source_url": "...",
+     "install": "...", "command": ["npx", "-y", "..."], "url": null,
      "rationale": "...", "enabled": true}
   ],
   "permissions": {
@@ -91,7 +92,8 @@ bundle.json ──▶ materialize config ──▶ build prompt ──▶ build 
 | `cli.py` | Argument parsing, command routing |
 | `orchestrator.py` | `run_plan()`, `review_existing()`, agent registry |
 | `executor.py` | `execute_bundle()` and per-agent execute helpers |
-| `agent_setup.py` | Pure functions: `build_claude_settings()`, `build_opencode_config()`, `build_skills_context()` |
+| `agent_setup.py` | Pure functions: `build_claude_settings()` (permissions), `build_claude_mcp_config()` (MCP), `build_opencode_config()`, `build_skills_context()` |
+| `skills_fetch.py` | `fetch_skills()`: download enabled skills' bodies from GitHub into `skills/<name>/` (host-allowlisted) |
 | `validate.py` | Bundle schema validation |
 | `agents/claude.py`, `agents/opencode.py` | `run()`: subprocess invocation with preflight perms |
 | `agents/_env.py` | `scrub_env()`: remove credentials before subprocess |
@@ -110,7 +112,7 @@ The bundle uses Claude-style permission strings. The opencode config builder map
 | `"Bash(...)"` in allow | `bash: "allow"` |
 | Same key in deny | `<field>: "ask"` |
 
-MCP servers map directly in both agents — `command` becomes `command`+`args` for Claude; the list form is preserved for Opencode.
+MCP servers map directly in both agents. For Claude they are written to `mcp-servers.json` (a `{"mcpServers": {...}}` payload loaded via `--mcp-config`, since Claude ignores `mcpServers` in `settings.json`) with `command` split into `command`+`args`. For Opencode they go into `opencode.json`'s `mcp` block (`type: local`+`command` list, or `type: remote`+`url`).
 
 ## Extension points
 

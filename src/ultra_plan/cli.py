@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import json
 import sys
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from ._logging import configure_logging, get_logger
 from .executor import execute_bundle
 from .orchestrator import default_out_dir, review_existing, run_plan
 from .prompts import resolve_sources
+from .skills_fetch import fetch_skills
 
-_SUBCOMMANDS = {"run", "review", "execute"}
+_SUBCOMMANDS = {"run", "review", "execute", "fetch-skills"}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -70,6 +72,24 @@ def _build_parser() -> argparse.ArgumentParser:
              "the working directory must be within the bundle dir to prevent "
              "accidental execution against unrelated trees.",
     )
+    exe.add_argument(
+        "--no-fetch-skills",
+        action="store_true",
+        help="Skip downloading enabled skills' bodies into the bundle's "
+             "skills/ directory before execution. By default they are fetched "
+             "(from GitHub) so the content can be inlined into the prompt.",
+    )
+
+    fs = sub.add_parser(
+        "fetch-skills",
+        help="Download enabled skills' bodies into <dir>/skills/ for inlining.",
+    )
+    fs.add_argument("dir", help="Bundle directory containing bundle.json.")
+    fs.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-fetch even when a skill's directory already has markdown.",
+    )
 
     return p
 
@@ -96,6 +116,19 @@ def main(argv: list[str] | None = None) -> int:
             review_existing(Path(args.dir).resolve(), port=args.port, open_browser=not args.no_browser)
             return 0
 
+        if args.command == "fetch-skills":
+            bundle_dir = Path(args.dir).resolve()
+            bundle_file = bundle_dir / "bundle.json"
+            if not bundle_file.exists():
+                raise FileNotFoundError(f"No bundle.json found at {bundle_dir}")
+            bundle = json.loads(bundle_file.read_text())
+            fetched, failed = fetch_skills(bundle, bundle_dir, force=args.force)
+            log = get_logger(__name__)
+            log.info("fetched %d skill(s); %d could not be fetched", len(fetched), len(failed))
+            if failed:
+                log.warning("not fetched: %s", ", ".join(failed))
+            return 0
+
         if args.command == "execute":
             bundle_dir = Path(args.dir).resolve()
             cwd = Path(args.cwd).resolve() if args.cwd else None
@@ -113,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                 pass_env=list(args.pass_env or []),
                 yes=args.yes,
                 timeout=args.timeout,
+                fetch_skills=not args.no_fetch_skills,
             )
             return 0
 

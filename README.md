@@ -23,9 +23,14 @@ After you click Confirm in the review UI, the server also writes:
     plan.md                     implementation plan
     prompt-recommendations.md   instructions for the executing agent
 
-When `execute` runs, the directory also gains `settings.json` (Claude) or
-`opencode.json` (opencode), materialized from the bundle's permissions and
-MCP configuration.
+When `execute` runs, the directory also gains the agent config materialized
+from the bundle. For Claude that is `settings.json` (permissions) plus, when any
+enabled MCP tool carries transport (`command`/`url`), `mcp-servers.json` (passed
+to Claude via `--mcp-config`; Claude does not read MCP servers from
+`settings.json`). For opencode it is `opencode.json` (permissions + MCP).
+`execute` also downloads enabled skills' bodies into `skills/<name>/` so they
+can be inlined into the prompt (`--no-fetch-skills` to skip; fetching is
+restricted to GitHub and runs only after the review gate).
 
 ## INSTALLING
 
@@ -39,6 +44,7 @@ for live runs.
     ultra-plan "<task>" [flags]
     ultra-plan run "<task>" [flags]
     ultra-plan review <dir>
+    ultra-plan fetch-skills <dir>
     ultra-plan execute <dir> [flags]
 
 `run` plans a task: it invokes the agent headless, validates the resulting
@@ -46,6 +52,11 @@ bundle against JSON schemas, starts a local review server, and opens a
 browser. On confirm the final bundle is persisted to `--out`.
 
 `review` re-opens the review UI for an existing bundle directory.
+
+`fetch-skills` downloads enabled skills' bodies from their GitHub `source_url`
+into `<dir>/skills/<name>/` so they can be inlined at execute time. `execute`
+runs this automatically; the standalone command is for preparing a bundle ahead
+of time (or with `--force` to re-fetch).
 
 `execute` reads `bundle.json`, materializes agent config into the bundle
 directory, builds an execution prompt from the plan, prompt recommendations,

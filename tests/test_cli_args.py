@@ -55,3 +55,22 @@ def test_review_subcommand():
     ns = p.parse_args(["review", "./out"])
     assert ns.command == "review"
     assert ns.dir == "./out"
+
+
+def test_fetch_skills_subcommand():
+    p = _build_parser()
+    ns = p.parse_args(["fetch-skills", "./out"])
+    assert ns.command == "fetch-skills"
+    assert ns.dir == "./out"
+    assert ns.force is False
+    # The subcommand is recognized and not rewritten into a `run` task.
+    assert _normalize_argv(["fetch-skills", "./out"]) == ["fetch-skills", "./out"]
+
+
+def test_execute_no_fetch_skills_flag():
+    p = _build_parser()
+    ns = p.parse_args(["execute", "./out", "--no-fetch-skills"])
+    assert ns.no_fetch_skills is True
+    # Default is to fetch.
+    ns2 = p.parse_args(["execute", "./out"])
+    assert ns2.no_fetch_skills is False

@@ -10,15 +10,17 @@ data to disk.
 
 
 def build_claude_settings(bundle: dict) -> tuple[dict, list[str]]:
-    """Build a Claude settings.json body from a bundle.
+    """Build a Claude ``settings.json`` body (permissions only) from a bundle.
 
-    Returns a ``(settings, skipped)`` tuple where ``settings`` is a dict with
-    ``permissions`` and/or ``mcpServers`` keys populated from the bundle (only
-    non-empty top-level keys are included), and ``skipped`` is the list of
-    enabled MCP tool names that were omitted because their bundle entry lacks
-    transport details (no ``command`` and no ``url``). Callers should surface
-    the skipped list as a warning so users know which MCP tools will not be
-    functional at execute time.
+    Returns a ``(settings, skipped)`` tuple where ``settings`` is a dict with a
+    ``permissions`` key populated from the bundle (omitted when empty).
+
+    MCP servers are intentionally **not** placed here: Claude Code does not read
+    ``mcpServers`` from ``settings.json`` (MCP config lives in ``.mcp.json`` /
+    ``~/.claude.json`` or is loaded via ``--mcp-config``). See
+    :func:`build_claude_mcp_config`, which produces the ``--mcp-config`` payload.
+    The returned ``skipped`` list is always empty here and kept only so the
+    ``(dict, list)`` shape matches :func:`build_opencode_config`.
     """
     result: dict = {}
     skipped: list[str] = []
@@ -34,7 +36,22 @@ def build_claude_settings(bundle: dict) -> tuple[dict, list[str]]:
         if perm_block:
             result["permissions"] = perm_block
 
-    # --- mcpServers ---
+    return result, skipped
+
+
+def build_claude_mcp_config(bundle: dict) -> tuple[dict, list[str]]:
+    """Build a Claude ``--mcp-config`` payload (``{"mcpServers": {...}}``).
+
+    This is the file shape Claude Code actually reads for MCP servers (the same
+    as ``.mcp.json``); it is loaded at execute time via ``--mcp-config`` rather
+    than ``--settings``. Returns a ``(config, skipped)`` tuple. ``config`` has a
+    single ``mcpServers`` key (omitted entirely when no server has transport
+    details). ``skipped`` is the list of enabled MCP tool names that were
+    omitted because their bundle entry lacks both ``command`` and ``url``;
+    callers should surface it as a warning so users know which MCP tools will
+    not be functional at execute time.
+    """
+    skipped: list[str] = []
     mcp_servers: dict = {}
     for tool in bundle.get("tools", []):
         if tool.get("enabled", True) is False:
@@ -66,10 +83,10 @@ def build_claude_settings(bundle: dict) -> tuple[dict, list[str]]:
         if entry:
             mcp_servers[name] = entry
 
+    config: dict = {}
     if mcp_servers:
-        result["mcpServers"] = mcp_servers
-
-    return result, skipped
+        config["mcpServers"] = mcp_servers
+    return config, skipped
 
 
 def build_opencode_config(bundle: dict) -> tuple[dict, list[str]]:

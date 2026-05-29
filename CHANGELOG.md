@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-05-29
+
+### Added
+- New `fetch-skills` command for downloading enabled skills' bodies from GitHub into `<dir>/skills/` directories for inlining at execution time.
+- Automatic skill fetching during `execute` (can be disabled with `--no-fetch-skills` flag). Skills are fetched post-review with comprehensive security guards: GitHub host allowlist only, HTTPS-only, path traversal protection, and per-file/per-skill resource caps.
+- MCP servers now written to separate `mcp-servers.json` file loaded via `--mcp-config` flag instead of being included in `settings.json`. Claude Code does not read MCP servers from `settings.json`, so this ensures proper MCP configuration.
+- New `skills_fetch.py` module with security-conscious GitHub fetching: allowlisted hosts (`github.com`, `raw.githubusercontent.com`, `api.github.com`), safe redirect handling, file size limits, and name validation.
+- `--strict-mcp-config` flag passed to Claude to ensure reviewed bundle is the only MCP source, ignoring ambient user configuration.
+
+### Changed
+- `build_claude_settings()` now returns permissions only (MCP configuration moved to separate function).
+- `build_claude_mcp_config()` now generates the `--mcp-config` payload structure that Claude Code actually reads.
+- Tool allowlist (`--allowedTools`) now only includes `mcp` kind tools with `mcp__<name>__*` patterns. CLI and library tools (`kind: cli/lib`) are install-only and excluded from the runtime tool list.
+- Updated system prompt to require `command` (argv array) or `url` for all MCP tools so they can be automatically wired up at execution time.
+- Review UI now supports editing `command` (as JSON array) and `url` fields for MCP tools.
+- Bundle schema updated to include `url` field for MCP tools (supporting remote MCP servers).
+- Architecture documentation updated to reflect the new skill fetching phase and split MCP configuration.
+
+### Fixed
+- MCP servers are now properly loaded by Claude Code via `--mcp-config` instead of being ignored in `settings.json`.
+
 ## [0.3.2] - 2026-05-24
 
 ### Fixed
@@ -104,6 +125,7 @@ All notable changes to this project are documented in this file. The format is b
 - WebFetch preflight denies `file://`, `localhost`, `127.0.0.1`, and the AWS IMDS address `169.254.169.254`.
 - Prompts are piped to agents via stdin to prevent argv flag injection.
 
+[0.3.3]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.3
 [0.3.2]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.2
 [0.3.1]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.1
 [0.3.0]: https://github.com/avrilfanomar/ultra-planning/releases/tag/v0.3.0

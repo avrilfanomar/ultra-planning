@@ -45,6 +45,7 @@ The JSON MUST conform to this shape:
       "kind": "mcp",
       "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/postgres",
       "install": "npx -y @modelcontextprotocol/server-postgres",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-postgres"],
       "auth": "PG connection string via env",
       "rationale": "Direct Postgres access via MCP."
     }
@@ -63,6 +64,16 @@ Rules:
 - `origin` must be one of `local`, `github`, `anthropic`.
 - `kind` must be one of `mcp`, `cli`, `lib`.
 - `source_url` must be a real URL you actually found via search.
+- For every `kind: "mcp"` tool, also emit machine-readable transport so it can
+  be wired up automatically (the human-readable `install` string is not enough):
+  - stdio servers: `command` as the argv list, e.g.
+    `["npx", "-y", "@modelcontextprotocol/server-postgres"]`.
+  - remote servers: `url` as the HTTP(S) endpoint, e.g.
+    `"https://mcp.example.com/mcp"`.
+  An MCP tool with neither `command` nor `url` cannot be enabled at execute time.
+- `command` (array) and `url` (string) apply to `mcp` tools only; omit them for
+  `cli`/`lib` tools, which are install-only and are not passed to the agent as
+  runtime tools.
 - `prompt_recommendations` MUST be a string (use empty string "" if no recommendations, never use an empty array []).
-- Do NOT add fields beyond those listed.
+- Do NOT add fields beyond those listed (`name`, `kind`, `source_url`, `install`, `auth`, `rationale`, `enabled`, `command`, `url`).
 - Do NOT emit anything between the closing delimiter and end-of-output.

@@ -27,3 +27,17 @@ def _no_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     from ultra_plan import _retry as _retry_mod
 
     monkeypatch.setattr(_retry_mod.time, "sleep", lambda _s: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_skill_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop ``execute_bundle``'s auto skill-fetch from hitting the network.
+
+    ``execute_bundle`` fetches skill bodies by default; neutralize the hook so
+    the suite stays offline and deterministic. Tests for the fetcher itself
+    patch ``urllib`` and call ``ultra_plan.skills_fetch`` directly, which this
+    does not touch.
+    """
+    import ultra_plan.executor as _ex
+
+    monkeypatch.setattr(_ex, "fetch_skill_bodies", lambda *_a, **_k: ([], []))

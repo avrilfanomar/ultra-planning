@@ -16,21 +16,24 @@ from ultra_plan.executor import (
 
 
 def test_build_tool_list():
-    """Test that tool list is correctly extracted from bundle tools."""
+    """Only MCP tools contribute to --allowedTools; cli/lib are install-only."""
     tools = [
         {"name": "postgres-mcp", "kind": "mcp", "enabled": True},
-        {"name": "WebFetch", "kind": "tool", "enabled": True},
-        {"name": "disabled-tool", "kind": "tool", "enabled": False},
+        {"name": "ripgrep", "kind": "cli", "enabled": True},  # install-only, excluded
+        {"name": "requests", "kind": "lib", "enabled": True},  # install-only, excluded
+        {"name": "disabled-mcp", "kind": "mcp", "enabled": False},
         {"name": "another-mcp", "kind": "mcp"},  # enabled by default
     ]
 
     result = _build_tool_list(tools)
 
     assert "mcp__postgres-mcp__*" in result
-    assert "WebFetch" in result
     assert "mcp__another-mcp__*" in result
-    assert "disabled-tool" not in result
-    assert len(result) == 3
+    # cli/lib names are not runtime tools and must not pollute the allowlist.
+    assert "ripgrep" not in result
+    assert "requests" not in result
+    assert "mcp__disabled-mcp__*" not in result
+    assert len(result) == 2
 
 
 def test_build_execution_prompt():
@@ -254,6 +257,61 @@ def test_execute_bundle_capture_non_json(tmp_path: Path, monkeypatch: pytest.Mon
     assert not (tmp_path / "execute-result.json").exists()
 
 
+def test_execute_claude_passes_mcp_config_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """When MCP servers have transport, execute passes --mcp-config + --strict-mcp-config."""
+    bundle = valid_bundle()
+    bundle["tools"][0]["command"] = ["npx", "-y", "@modelcontextprotocol/server-postgres"]
+    (tmp_path / "bundle.json").write_text(json.dumps(bundle))
+
+    calls = []
+
+    def mock_run(*args, **kwargs):
+        calls.append((args, kwargs))
+
+        class MockProc:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return MockProc()
+
+    monkeypatch.setattr("subprocess.run", mock_run)
+    execute_bundle(tmp_path, agent="claude", interactive=False, yes=True)
+
+    cmd = calls[0][0][0]
+    assert "--mcp-config" in cmd
+    assert str(tmp_path / "mcp-servers.json") in cmd
+    assert "--strict-mcp-config" in cmd
+    # MCP config must NOT be passed via --settings.
+    settings_idx = cmd.index("--settings")
+    assert cmd[settings_idx + 1].endswith("settings.json")
+
+
+def test_execute_claude_no_mcp_config_when_no_transport(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Without MCP transport, no mcp-servers.json is written and --mcp-config is absent."""
+    bundle = valid_bundle()  # fixture MCP tool has no command/url
+    (tmp_path / "bundle.json").write_text(json.dumps(bundle))
+
+    calls = []
+
+    def mock_run(*args, **kwargs):
+        calls.append((args, kwargs))
+
+        class MockProc:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return MockProc()
+
+    monkeypatch.setattr("subprocess.run", mock_run)
+    execute_bundle(tmp_path, agent="claude", interactive=False, yes=True)
+
+    cmd = calls[0][0][0]
+    assert "--mcp-config" not in cmd
+    assert not (tmp_path / "mcp-servers.json").exists()
+
+
 def _bundle_with_mcp_transport() -> dict:
     """valid_bundle() with command/url added so the MCP tool survives materialization."""
     bundle = valid_bundle()
@@ -297,12 +355,17 @@ class TestMaterializedConfigMatchesBundle:
         assert settings["permissions"]["deny"] == bundle["permissions"]["deny"]
         assert settings["permissions"]["ask"] == bundle["permissions"]["ask"]
 
-    def test_claude_settings_mcp_servers_match_bundle(self, tmp_path: Path):
+    def test_claude_mcp_servers_written_to_mcp_config_not_settings(self, tmp_path: Path):
         bundle = self._write_bundle(tmp_path, _bundle_with_mcp_transport())
         _materialize_agent_config(bundle, tmp_path, "claude")
 
+        # MCP servers go to mcp-servers.json (the --mcp-config payload), NOT
+        # settings.json (Claude does not read mcpServers from settings.json).
         settings = json.loads((tmp_path / "settings.json").read_text())
-        servers = settings["mcpServers"]
+        assert "mcpServers" not in settings
+
+        mcp_cfg = json.loads((tmp_path / "mcp-servers.json").read_text())
+        servers = mcp_cfg["mcpServers"]
 
         bundle_mcp_names = {
             t["name"] for t in bundle["tools"]
@@ -318,14 +381,14 @@ class TestMaterializedConfigMatchesBundle:
         # Remote MCP: url round-trip.
         assert servers["remote-mcp"]["url"] == bundle["tools"][1]["url"]
 
-    def test_claude_settings_omits_disabled_mcp(self, tmp_path: Path):
+    def test_claude_mcp_config_omits_disabled_mcp(self, tmp_path: Path):
         bundle = _bundle_with_mcp_transport()
         bundle["tools"][0]["enabled"] = False
         bundle = self._write_bundle(tmp_path, bundle)
         _materialize_agent_config(bundle, tmp_path, "claude")
 
-        settings = json.loads((tmp_path / "settings.json").read_text())
-        assert "postgres-mcp" not in settings.get("mcpServers", {})
+        mcp_cfg = json.loads((tmp_path / "mcp-servers.json").read_text())
+        assert "postgres-mcp" not in mcp_cfg.get("mcpServers", {})
 
     def test_opencode_config_permissions_reflect_bundle(self, tmp_path: Path):
         bundle = self._write_bundle(tmp_path, _bundle_with_mcp_transport())
@@ -382,8 +445,10 @@ class TestMaterializedConfigMatchesBundle:
         settings = json.loads((tmp_path / "settings.json").read_text())
         assert settings["permissions"]["allow"] == on_disk_bundle["permissions"]["allow"]
         assert settings["permissions"]["deny"] == on_disk_bundle["permissions"]["deny"]
-        assert "postgres-mcp" in settings["mcpServers"]
-        assert "remote-mcp" in settings["mcpServers"]
+        # MCP servers materialize into the separate --mcp-config payload.
+        mcp_cfg = json.loads((tmp_path / "mcp-servers.json").read_text())
+        assert "postgres-mcp" in mcp_cfg["mcpServers"]
+        assert "remote-mcp" in mcp_cfg["mcpServers"]
 
     def test_execute_bundle_writes_opencode_matching_bundle_on_disk(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -11,28 +11,38 @@ from pathlib import Path
 from ._io import atomic_write_text
 from ._logging import get_logger
 from ._timeout import resolve_timeout
-from .agent_setup import build_claude_settings, build_opencode_config, build_skills_context
+from .agent_setup import (
+    build_claude_mcp_config,
+    build_claude_settings,
+    build_opencode_config,
+    build_skills_context,
+)
 from .agents._env import scrub_env
 from .agents._errors import classify_cli_error
+from .skills_fetch import fetch_skills as fetch_skill_bodies
 
 log = get_logger(__name__)
 
 
 def _build_tool_list(tools: list[dict]) -> list[str]:
-    """Extract tool names/patterns from the tools list for --allowedTools."""
+    """Build the ``--allowedTools`` patterns from the bundle tools list.
+
+    Only ``kind == "mcp"`` tools contribute, as the ``mcp__<name>__*`` wildcard.
+    ``cli``/``lib`` tools are install-only resources, not runtime agent tools:
+    a bare binary name is not a valid Claude tool (a CLI is reached via
+    ``Bash(<cmd>:*)``), so emitting it would only pollute the allowlist with
+    no-ops. Auto-approval of built-in tools is driven by ``permissions.allow``
+    in the materialized settings, not by this list.
+    """
     tool_names = []
     for tool in tools:
         if tool.get("enabled", True) is False:
             continue
+        if tool.get("kind") != "mcp":
+            continue
         name = tool.get("name", "")
-        kind = tool.get("kind", "")
-
-        # For MCP servers, use the mcp__ prefix pattern
-        if kind == "mcp":
+        if name:
             tool_names.append(f"mcp__{name}__*")
-        # For regular tools, use the name directly
-        elif name:
-            tool_names.append(name)
 
     return tool_names
 
@@ -79,20 +89,28 @@ def _build_execution_prompt(bundle: dict, bundle_dir: Path | None = None) -> str
 
 
 def _materialize_agent_config(bundle: dict, bundle_dir: Path, agent: str) -> Path | None:
-    """Write agent configuration into *bundle_dir* and return the file path.
+    """Write agent configuration into *bundle_dir* and return a written path.
 
-    Returns the written file's path, or None when nothing was written (e.g.
-    the generated config carries no meaningful content beyond the $schema stub).
+    For claude this may write up to two files: ``settings.json`` (permissions)
+    and ``mcp-servers.json`` (the ``--mcp-config`` payload — MCP servers are not
+    read from ``settings.json`` by Claude Code). Returns one of the written
+    paths, or None when nothing was written.
     """
     if agent == "claude":
-        cfg, skipped = build_claude_settings(bundle)
+        settings, _ = build_claude_settings(bundle)
+        mcp_cfg, skipped = build_claude_mcp_config(bundle)
         if skipped:
             log.warning("MCP tools missing transport, skipped: %s", ", ".join(skipped))
-        if not cfg:
-            return None
-        dest = bundle_dir / "settings.json"
-        atomic_write_text(dest, json.dumps(cfg, indent=2))
-        return dest
+        written: Path | None = None
+        if settings:
+            dest = bundle_dir / "settings.json"
+            atomic_write_text(dest, json.dumps(settings, indent=2))
+            written = dest
+        if mcp_cfg.get("mcpServers"):
+            mcp_dest = bundle_dir / "mcp-servers.json"
+            atomic_write_text(mcp_dest, json.dumps(mcp_cfg, indent=2))
+            written = written or mcp_dest
+        return written
     elif agent == "opencode":
         cfg, skipped = build_opencode_config(bundle)
         if skipped:
@@ -186,11 +204,17 @@ def execute_claude(
     if tool_list:
         cmd.extend(["--allowedTools", ",".join(tool_list)])
 
-    # Use materialized settings.json from bundle_dir if available
+    # Use materialized settings.json (permissions) from bundle_dir if available.
     if bundle_dir is not None:
         settings_file = bundle_dir / "settings.json"
         if settings_file.exists():
             cmd.extend(["--settings", str(settings_file)])
+        # MCP servers are loaded via --mcp-config (Claude does not read them from
+        # settings.json). --strict-mcp-config makes the reviewed bundle the only
+        # MCP source, ignoring the user's ambient ~/.claude.json/.mcp.json.
+        mcp_file = bundle_dir / "mcp-servers.json"
+        if mcp_file.exists():
+            cmd.extend(["--mcp-config", str(mcp_file), "--strict-mcp-config"])
 
     # Prepare environment (scrubbed + opt-in passthrough)
     env = _build_execute_env(pass_env)
@@ -377,6 +401,7 @@ def execute_bundle(
     pass_env: list[str] | None = None,
     yes: bool = False,
     timeout: int | None = None,
+    fetch_skills: bool = True,
 ) -> subprocess.CompletedProcess:
     """Execute a bundle using the specified agent.
 
@@ -389,6 +414,10 @@ def execute_bundle(
             to the executing agent in addition to the scrubbed default set.
         yes: If True, skip the interactive confirmation prompt. Required in
             headless mode.
+        fetch_skills: If True (default), download enabled skills' bodies into
+            ``bundle_dir/skills/`` so they can be inlined into the prompt. This
+            runs after the confirmation gate (post-review) and is best-effort:
+            failures fall back to URL bullets.
 
     Returns:
         The completed subprocess result.
@@ -423,6 +452,22 @@ def execute_bundle(
         if answer not in {"y", "Y"}:
             print("[ultra-plan] Aborted by user.", file=sys.stderr)
             raise RuntimeError("execute aborted by user")
+
+    # Populate skills/<name>/ from each enabled skill's source_url so the bodies
+    # can be inlined into the prompt. Post-review and best-effort: never block
+    # execution on a fetch failure.
+    if fetch_skills:
+        try:
+            fetched, failed = fetch_skill_bodies(bundle, bundle_dir)
+            if fetched:
+                log.info("fetched %d skill(s) into %s/skills", len(fetched), bundle_dir)
+            if failed:
+                log.warning(
+                    "could not fetch skill content for: %s (will fall back to URL bullets)",
+                    ", ".join(failed),
+                )
+        except Exception as e:  # noqa: BLE001 - never let a fetch failure block execute
+            log.warning("skill fetch step failed (%s); continuing without inlined skills", e)
 
     if agent == "claude":
         return execute_claude(

@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from tests.fixtures import valid_bundle
 from ultra_plan.agent_setup import (
+    build_claude_mcp_config,
     build_claude_settings,
     build_opencode_config,
     build_skills_context,
 )
 
 # ---------------------------------------------------------------------------
-# build_claude_settings
+# build_claude_settings (permissions only — MCP lives in build_claude_mcp_config)
 # ---------------------------------------------------------------------------
 
 class TestBuildClaudeSettings:
@@ -19,45 +20,13 @@ class TestBuildClaudeSettings:
         assert result["permissions"]["allow"] == bundle["permissions"]["allow"]
         assert result["permissions"]["deny"] == bundle["permissions"]["deny"]
 
-    def test_mcp_without_transport_skipped(self):
-        """The default fixture MCP tool has no command/url — should be omitted and surfaced."""
-        bundle = valid_bundle()
-        result, skipped = build_claude_settings(bundle)
-        assert "mcpServers" not in result
-        # The fixture's MCP tool name should appear in the skipped list.
-        assert "postgres-mcp" in skipped
-
-    def test_mcp_with_command_included(self):
-        bundle = valid_bundle()
-        bundle["tools"][0]["command"] = "npx"
-        result, skipped = build_claude_settings(bundle)
-        assert "mcpServers" in result
-        assert "postgres-mcp" in result["mcpServers"]
-        assert result["mcpServers"]["postgres-mcp"]["command"] == "npx"
-        assert skipped == []
-
-    def test_mcp_with_command_list(self):
+    def test_mcp_never_in_settings(self):
+        """MCP servers must NOT be placed in settings.json (Claude ignores them there)."""
         bundle = valid_bundle()
         bundle["tools"][0]["command"] = ["npx", "-y", "@mcp/server"]
-        result, _skipped = build_claude_settings(bundle)
-        entry = result["mcpServers"]["postgres-mcp"]
-        assert entry["command"] == "npx"
-        assert entry["args"] == ["-y", "@mcp/server"]
-
-    def test_mcp_with_url_included(self):
-        bundle = valid_bundle()
-        bundle["tools"][0]["url"] = "https://mcp.example.com"
-        result, skipped = build_claude_settings(bundle)
-        assert result["mcpServers"]["postgres-mcp"]["url"] == "https://mcp.example.com"
-        assert skipped == []
-
-    def test_disabled_mcp_tool_skipped(self):
-        bundle = valid_bundle()
-        bundle["tools"][0]["enabled"] = False
-        bundle["tools"][0]["command"] = "npx"
         result, skipped = build_claude_settings(bundle)
         assert "mcpServers" not in result
-        # Disabled tools must NOT appear in the skipped (warning) list.
+        # build_claude_settings does not own MCP, so it never reports skips.
         assert skipped == []
 
     def test_empty_permissions_not_in_result(self):
@@ -77,6 +46,57 @@ class TestBuildClaudeSettings:
         bundle = {"task": "x", "permissions": {"ask": ["Bash(*)", "Write"]}}
         result, _skipped = build_claude_settings(bundle)
         assert result["permissions"]["ask"] == ["Bash(*)", "Write"]
+
+
+# ---------------------------------------------------------------------------
+# build_claude_mcp_config (the --mcp-config payload)
+# ---------------------------------------------------------------------------
+
+class TestBuildClaudeMcpConfig:
+    def test_mcp_without_transport_skipped(self):
+        """The default fixture MCP tool has no command/url — omitted and surfaced."""
+        bundle = valid_bundle()
+        result, skipped = build_claude_mcp_config(bundle)
+        assert "mcpServers" not in result
+        assert "postgres-mcp" in skipped
+
+    def test_mcp_with_command_included(self):
+        bundle = valid_bundle()
+        bundle["tools"][0]["command"] = "npx"
+        result, skipped = build_claude_mcp_config(bundle)
+        assert "postgres-mcp" in result["mcpServers"]
+        assert result["mcpServers"]["postgres-mcp"]["command"] == "npx"
+        assert skipped == []
+
+    def test_mcp_with_command_list(self):
+        bundle = valid_bundle()
+        bundle["tools"][0]["command"] = ["npx", "-y", "@mcp/server"]
+        result, _skipped = build_claude_mcp_config(bundle)
+        entry = result["mcpServers"]["postgres-mcp"]
+        assert entry["command"] == "npx"
+        assert entry["args"] == ["-y", "@mcp/server"]
+
+    def test_mcp_with_url_included(self):
+        bundle = valid_bundle()
+        bundle["tools"][0]["url"] = "https://mcp.example.com"
+        result, skipped = build_claude_mcp_config(bundle)
+        assert result["mcpServers"]["postgres-mcp"]["url"] == "https://mcp.example.com"
+        assert skipped == []
+
+    def test_disabled_mcp_tool_skipped(self):
+        bundle = valid_bundle()
+        bundle["tools"][0]["enabled"] = False
+        bundle["tools"][0]["command"] = "npx"
+        result, skipped = build_claude_mcp_config(bundle)
+        assert "mcpServers" not in result
+        # Disabled tools must NOT appear in the skipped (warning) list.
+        assert skipped == []
+
+    def test_empty_when_no_mcp_tools(self):
+        bundle = {"task": "x", "permissions": {"allow": ["WebFetch"]}}
+        result, skipped = build_claude_mcp_config(bundle)
+        assert result == {}
+        assert skipped == []
 
 
 # ---------------------------------------------------------------------------

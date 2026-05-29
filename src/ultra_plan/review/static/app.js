@@ -40,7 +40,7 @@ function updateMeta() {
 }
 
 const skillFields = ["name", "source_url", "origin", "install", "rationale"];
-const toolFields = ["name", "kind", "source_url", "install", "auth", "rationale"];
+const toolFields = ["name", "kind", "source_url", "install", "auth", "rationale", "command", "url"];
 
 function renderItems(kind, items, fields) {
   const container = $(kind);
@@ -82,10 +82,31 @@ function renderItems(kind, items, fields) {
       const row = document.createElement("label");
       row.className = "field";
       row.textContent = f;
-      const input = document.createElement(f === "rationale" || f === "install" ? "textarea" : "input");
-      input.value = item[f] == null ? "" : item[f];
+      const multiline = f === "rationale" || f === "install" || f === "command";
+      const input = document.createElement(multiline ? "textarea" : "input");
+      if (f === "command") {
+        // command is an argv array; edit it as JSON so multi-word args survive.
+        input.value = item.command == null ? "" : JSON.stringify(item.command);
+        input.placeholder = '["npx","-y","@scope/server"]';
+      } else {
+        input.value = item[f] == null ? "" : item[f];
+      }
       input.oninput = () => {
-        item[f] = input.value;
+        if (f === "command") {
+          const raw = input.value.trim();
+          if (raw === "") {
+            delete item.command;
+          } else {
+            // Leave invalid JSON as a string; schema validation flags it on confirm.
+            try { item.command = JSON.parse(raw); } catch { item.command = raw; }
+          }
+        } else if (f === "url") {
+          // Empty url must be absent, not "", so it isn't treated as a remote server.
+          if (input.value.trim() === "") delete item.url;
+          else item.url = input.value;
+        } else {
+          item[f] = input.value;
+        }
         if (f === "name") name.textContent = input.value || "(unnamed)";
         if (f === "kind" || f === "origin" || f === "rationale") {
           sub.textContent = item.kind || item.origin || item.rationale || "";
