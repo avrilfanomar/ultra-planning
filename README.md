@@ -34,7 +34,13 @@ restricted to GitHub and runs only after the review gate).
 
 ## INSTALLING
 
+**Development install:**
+
     pip install -e .
+
+**User install (via pipx):**
+
+    pipx install ultra-plan
 
 Requires Python 3.10+. The `claude` CLI (or `opencode`) must be on `$PATH`
 for live runs.
