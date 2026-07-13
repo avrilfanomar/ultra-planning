@@ -1,5 +1,11 @@
 # Roadmap
 
+The previous roadmap (T1–T10: demo materials, skill pinning, doc-drift fixes,
+review-UI error surfacing, Save draft, single-sourced version, release tag
+guard, opencode permission parity, cleanups) shipped in full; it is recorded in
+`CHANGELOG.md` and git history. Numbering continues from T11 so historical
+references stay unambiguous.
+
 Tasks are ordered by ROI (impact ÷ effort) but are **independent**: each one is
 self-contained and can be executed in any order, in isolation, without the
 others. Every code task must pass the standard gate before merging:
@@ -8,270 +14,244 @@ others. Every code task must pass the standard gate before merging:
     mypy src/ultra_plan
     pytest --cov=ultra_plan --cov-branch --cov-fail-under=80
 
-The only overlap to be aware of: T1 and T3 both edit `README.md`. They touch
-different sections, but rebase whichever lands second.
+Overlaps to be aware of: T11 should land first so later tasks append to a fresh
+`[Unreleased]` changelog section (not required, just cleaner). T12 and T15 both
+edit `cli.py` and `README.md` — different sections, but rebase whichever lands
+second.
 
 ---
 
-## T1 — Demo materials: review-UI screenshots + walkthrough
+## T11 — Release 0.4.0
 
-**Goal:** Make the product visible without installing it.
+**Goal:** Everything in `[Unreleased]` reaches PyPI.
 
-**Why:** The review UI is the product's central differentiator and has no
-screenshot, GIF, or demo anywhere in the repo. README has no badges and no
-end-to-end example, so nobody browsing GitHub/PyPI can see what the tool does.
+**Why:** All work since 0.3.3 (2026-05-29) — skill pinning, opencode permission
+parity, review-UI error surfacing, Save draft, single-sourced versioning, the
+release tag guard — sits unreleased while PyPI still serves 0.3.3. The flagship
+supply-chain-integrity feature is invisible to users. This is also the first
+release to exercise the T7 dynamic version resolution and the T8 tag/version
+guard end-to-end.
 
 **Steps:**
-1. Serve the shipped sample bundle: `ultra-plan review examples/sample-bundle --no-browser`,
-   open the printed URL, capture screenshot(s) and optionally a short GIF of
-   toggling/editing/confirming. Store under `docs/media/`.
-2. Add a walkthrough section to `README.md`: task → `run` → review UI →
-   confirm → artifacts → `execute`, with realistic command output.
-3. Add badges to the README header: CI status, PyPI version, Python versions,
-   license. Link `docs/ARCHITECTURE.md`, `docs/EXECUTION_GUIDE.md`,
-   `CHANGELOG.md`, `SECURITY.md`.
+1. Set `__version__ = "0.4.0"` in `src/ultra_plan/__init__.py` (minor bump:
+   `Added` features plus a `Removed` public shim).
+2. Retitle CHANGELOG `[Unreleased]` to `[0.4.0] - <date>`.
+3. Commit `Release 0.4.0`, tag `v0.4.0`, `git push && git push --tags`.
+4. Watch `release.yml`: the tag/version guard step must pass; confirm PyPI
+   serves 0.4.0 and `pipx install ultra-plan==0.4.0` works.
 
-**Files:** `README.md`, new `docs/media/`.
+**Files:** `src/ultra_plan/__init__.py`, `CHANGELOG.md`.
 
-**Acceptance:** README shows the UI visually; a newcomer can follow the
-walkthrough end-to-end without reading source. Images render on GitHub.
+**Acceptance:** PyPI latest is 0.4.0; the release workflow is green including
+the guard step; CHANGELOG has a dated 0.4.0 section.
 
 ---
 
-## T2 — Pin & verify fetched skills (supply-chain integrity)
+## T12 — `pin-skills` command: pin existing bundles post-hoc
 
-**Goal:** Guarantee that the skill content executed is the skill content reviewed.
+**Goal:** An unpinned bundle can be repaired without re-planning and without
+`--allow-unpinned`.
 
-**Why:** `execute` fetches skill bodies at execution time from whatever ref the
-skill's `source_url` names — including mutable branches like `tree/main`
-(`src/ultra_plan/skills_fetch.py`). There is no commit pinning, no lockfile, and
-no checksum verification, so content can change between review and execute
-(TOCTOU). This is the largest gap in the product's "reviewable bundle" security
-story.
+**Why:** Pinning happens only inside `orchestrator.run_plan`. When it fails
+there (offline, or rate-limited without a `GITHUB_TOKEN`) or when a bundle is
+hand-authored, the only recourse today is `--allow-unpinned` — which
+permanently bypasses the integrity check instead of repairing it
+(`review_existing` never re-pins either). `skills_fetch.pin_skills` is already
+idempotent and mutates the bundle in place, so the command is a thin CLI
+wrapper.
 
 **Steps:**
-1. Extend `src/ultra_plan/schema/skills.schema.json` with optional
-   `commit_sha` (40-hex) and `files: [{path, sha256}]` per skill.
-2. Add a pinning step (during validation/review, before confirm): resolve each
-   GitHub `source_url` ref to a commit SHA via `api.github.com` (auth via
-   existing `GITHUB_TOKEN` handling in `skills_fetch.py`), list the skill's
-   `.md` files, record per-file sha256.
-3. In `skills_fetch.py`, when a skill carries `commit_sha`, rewrite fetch URLs
-   to the pinned SHA and verify each downloaded file's sha256; refuse on
-   mismatch with a clear error naming the file.
-4. Add `--allow-unpinned` to `execute` and `fetch-skills` (`cli.py`,
-   `executor.py`): unpinned skills are refused by default with a message
-   pointing at the flag.
-5. Update `src/ultra_plan/prompts/` so the planning agent is instructed to emit
-   pinnable (commit- or tag-anchored) GitHub URLs where possible.
+1. Add a `pin-skills <dir>` subparser in `cli.py`. Remember to add the name to
+   `_SUBCOMMANDS` (`cli.py:16`) — otherwise `_normalize_argv` rewrites
+   `pin-skills` into `run "pin-skills"`.
+2. Load `bundle.json`, call `pin_skills(bundle)`, write back via
+   `_io.atomic_write_text` with `json.dumps(bundle, indent=2)` (matching
+   `run_plan`'s serialization). Log pinned/unpinned the same way `run_plan`
+   does.
+3. Exit 0 when every enabled skill is pinned afterwards; exit 1 when any
+   enabled skill remains unpinned (named in a warning), so scripts can gate on
+   it.
+4. Mention `GITHUB_TOKEN`/`GH_TOKEN` in the subcommand `--help` text (unauthenticated
+   API calls are rate-limited — the main reason pinning fails).
+5. Document in README (USING IT + Skill pinning sections),
+   `docs/ARCHITECTURE.md`, CHANGELOG.
 
-**Files:** `src/ultra_plan/skills_fetch.py`, `src/ultra_plan/executor.py`,
-`src/ultra_plan/schema/skills.schema.json`, `src/ultra_plan/validate.py`,
-`src/ultra_plan/cli.py`, `src/ultra_plan/prompts/`, tests
-(`tests/test_skills_fetch.py` + new tamper test).
+**Files:** `src/ultra_plan/cli.py`, `tests/test_cli_args.py`,
+`tests/test_skills_fetch.py` (or a new test module), `README.md`,
+`docs/ARCHITECTURE.md`, `CHANGELOG.md`.
 
-**Acceptance:** Tampering with a fetched file (or the upstream ref) after
-pinning causes `execute` to refuse. An unpinned skill is refused unless
-`--allow-unpinned`. A tamper test exists in the suite. CHANGELOG entry added.
-
----
-
-## T3 — Fix README/CLAUDE.md drift
-
-**Goal:** Every security and behavior claim in README/CLAUDE.md matches the code.
-
-**Why:** For a security-positioned tool, doc drift erodes trust. Current drifts:
-- `README.md` ("WHAT IS IN A BUNDLE") and `CLAUDE.md` (Bundle Structure) list
-  `index.html, app.js, style.css` as written into the bundle directory. Stale:
-  `copy_static()` is a deprecated no-op (`src/ultra_plan/review/server.py`) and
-  assets are served from the installed package.
-- `README.md` SECURITY understates the WebFetch denylist. The implementation
-  (`agents/claude.py` `_PREFLIGHT_SETTINGS`) is broader: IPv6 loopback,
-  link-local `fe80::`, ULA `fc00::`/`fd00::`, GCP `metadata.google.internal`.
-  Good news — advertise it accurately.
-- `README.md` SECURITY does not disclose that the **opencode preflight is
-  weaker**: opencode.json supports only coarse allow/deny/ask, so no
-  URL-pattern WebFetch filtering is possible (`agents/opencode.py`, noted in
-  CHANGELOG 0.3.1 but not README).
-
-**Files:** `README.md`, `CLAUDE.md`.
-
-**Acceptance:** Diff each claim against `agents/claude.py`,
-`agents/opencode.py`, `review/server.py`; no remaining mismatch. opencode
-security caveat present in README.
+**Acceptance:** Against a bundle with unpinned GitHub skills (GitHub API mocked
+in tests), `pin-skills` adds `commit_sha` + `files` to `bundle.json` and a
+subsequent `execute` needs no `--allow-unpinned`. Exit code reflects remaining
+unpinned skills. Already-pinned skills are untouched (idempotent).
 
 ---
 
-## T4 — Fix docs/EXECUTION_GUIDE.md staleness
+## T13 — CI: test on Python 3.13 and 3.14
 
-**Goal:** The execution guide describes 0.3.3+ behavior.
+**Goal:** The supported-Python claim covers current interpreter releases.
 
-**Why:** The guide documents the exact behavior 0.3.3 fixed:
-- Step 2 and the worked example show Claude MCP servers written inside
-  `settings.json` as an `mcpServers` block. The shipped code writes a separate
-  `mcp-servers.json` passed via `--mcp-config --strict-mcp-config`, precisely
-  because Claude Code ignores `mcpServers` in settings.json.
-- Step 4 claims non-mcp tools map to exact names (e.g. `WebSearch`). The actual
-  `_build_tool_list` (`src/ultra_plan/executor.py`) emits only
-  `mcp__<name>__*` entries; `cli`/`lib` tools produce nothing.
-
-**Files:** `docs/EXECUTION_GUIDE.md`.
-
-**Acceptance:** Guide matches `executor.py` and `agent_setup.py` behavior; the
-worked example shows the files `execute` actually writes
-(`settings.json` + `mcp-servers.json`).
-
----
-
-## T5 — Surface server errors in the review UI
-
-**Goal:** Server error detail reaches the person reviewing the bundle.
-
-**Why:** The server returns rich error bodies — friendly JSON-pointer schema
-validation messages (400, via `validate.format_validation_error`), token/origin
-(403), rate limit (429), body too large (413) — but
-`src/ultra_plan/review/static/app.js` collapses every non-2xx confirm into the
-flat string `"confirm failed"`, and `load()` has no error handling at all: a
-failed `GET /bundle` yields a silent blank page.
+**Why:** The CI matrix and the PyPI classifiers both stop at 3.12. Python 3.13
+(Oct 2024) and 3.14 (Oct 2025) are stable; users on current interpreters
+install an untested package.
 
 **Steps:**
-1. In the confirm handler, on non-2xx parse the JSON body and display its
-   `error` field in `#status` (fall back to `HTTP <code>` if unparseable).
-2. Wrap `load()` in try/catch; render a visible error message instead of a
-   blank page when the bundle can't be loaded.
-3. Wrap the confirm handler's `fetch` in try/catch for network failure
-   (server already exited, etc.).
+1. Add `{os: ubuntu-latest, python-version: "3.13"}` and
+   `{os: ubuntu-latest, python-version: "3.14"}` to the `ci.yml` matrix
+   (macOS/Windows can stay on a single version to bound job count).
+2. Add `Programming Language :: Python :: 3.13` and `:: 3.14` classifiers in
+   `pyproject.toml`.
+3. Fix anything the new interpreters surface (none expected — the runtime is
+   stdlib + `jsonschema`).
 
-**Files:** `src/ultra_plan/review/static/app.js`.
+**Files:** `.github/workflows/ci.yml`, `pyproject.toml`, `CHANGELOG.md`.
 
-**Acceptance:** Confirming a bundle with intentionally invalid permissions JSON
-shows the server's validation message verbatim in the status area. Loading the
-page with the server killed shows an error, not a blank page. Manual check:
-`ultra-plan review examples/sample-bundle`.
-
----
-
-## T6 — Resolve the orphaned `PUT /bundle` endpoint
-
-**Goal:** No production endpoint that only tests can reach.
-
-**Why:** `src/ultra_plan/review/server.py` implements a fully guarded
-`PUT /bundle` (CSRF token, origin check, rate limit, size cap) that saves the
-bundle without confirming — but the shipped UI never calls it. UI edits live
-only in memory until Confirm; close the tab and they're lost.
-
-**Steps (preferred option):** add a "Save draft" button to the UI that PUTs the
-collected bundle, with a status message on success/failure — the server-side
-guards and tests already exist, so this is the cheapest way to make the
-endpoint real. (Alternative if drafts are unwanted: delete the endpoint and its
-tests.)
-
-**Files:** `src/ultra_plan/review/static/app.js`,
-`src/ultra_plan/review/static/index.html`, possibly `style.css`;
-`src/ultra_plan/review/server.py` + tests only if removing instead.
-
-**Acceptance:** Either the endpoint is reachable from the UI (edit → Save draft
-→ reload page → edit persisted) or it is gone along with its tests.
+**Acceptance:** CI green on 3.13 and 3.14; classifiers updated (visible on PyPI
+after the next release).
 
 ---
 
-## T7 — Single-source the package version
+## T14 — Opt-in live smoke test against the real `claude` CLI
 
-**Goal:** The version is edited in exactly one place.
+**Goal:** Drift between ultra-plan and the real agent CLI is caught by a
+scheduled job, not by users.
 
-**Why:** The version lives in both `src/ultra_plan/__init__.py` and
-`pyproject.toml`; mismatches shipped three times in seven weeks (fixed at
-0.1.2, 0.1.7, and post-release at 0.3.3 — commit `04c3949`). A guard test
-exists but only catches the drift after the fact.
+**Why:** Every one of the ~260 tests mocks the agent subprocess —
+`tests/test_execute_integration.py` asserts the argv that *would* run, never
+runs it. The worst historical bug class is exactly this kind of drift: Claude
+Code silently ignoring `mcpServers` inside `settings.json` (fixed in 0.3.3).
+The `claude`/`opencode` CLI interfaces churn much faster than this package.
 
 **Steps:**
-1. In `pyproject.toml`: move `version` to `dynamic = ["version"]` with
-   `[tool.setuptools.dynamic] version = {attr = "ultra_plan.__version__"}`.
-2. Simplify `tests/test_version.py` (the sync assertion becomes meaningless;
-   keep a smoke test that `ultra_plan.__version__` parses as `X.Y.Z`).
-3. Update the "Version Management" section of `CLAUDE.md` — one location now.
+1. Add a `live` pytest marker (`[tool.pytest.ini_options] markers`). Live tests
+   skip themselves unless `ULTRA_PLAN_LIVE=1` is set **and**
+   `shutil.which("claude")` finds the CLI, so the default suite is unaffected.
+2. New `tests/test_live_smoke.py` with two tiny tests (small prompts — these
+   spend API credits):
+   - **Planning round-trip:** call `agents.claude.run()` with a trivial prompt
+     that demands a minimal bundle; assert the result parses and passes
+     `validate_bundle_friendly`. Exercises stdin piping,
+     `--output-format json`, preflight settings acceptance, and `_extract`.
+   - **Execute round-trip:** copy `examples/sample-bundle` to tmp, strip it to
+     a trivial task/plan with no MCP tools, then
+     `main(["execute", <dir>, "--headless", "--yes", "--no-fetch-skills",
+     "--timeout", "300"])` returns 0. Exercises `--settings`, `--allowedTools`,
+     and headless JSON output acceptance by the real CLI.
+3. New `.github/workflows/live-smoke.yml`: `workflow_dispatch` + weekly cron;
+   installs the `claude` CLI (`npm install -g @anthropic-ai/claude-code`), runs
+   `pytest -m live` with `ULTRA_PLAN_LIVE=1` and the `ANTHROPIC_API_KEY`
+   secret. When the secret is absent (forks), the job skips cleanly rather
+   than failing.
+4. Document the marker and workflow in CLAUDE.md's testing notes.
 
-**Files:** `pyproject.toml`, `tests/test_version.py`, `CLAUDE.md`.
+**Files:** `tests/test_live_smoke.py`, `pyproject.toml`,
+`.github/workflows/live-smoke.yml`, `CLAUDE.md`, `CHANGELOG.md`.
 
-**Acceptance:** `python -m build` (or `pip install -e .` + 
-`ultra-plan --version`) reports the version from `__init__.py`; grep confirms
-no literal version string remains in `pyproject.toml`.
+**Acceptance:** A default `pytest` run executes zero live tests. A
+`workflow_dispatch` run with the secret goes green. Without the secret the job
+skips, not fails.
 
 ---
 
-## T8 — Release tag guard + honest workflow comments
+## T15 — `execute --dry-run`: show exactly what would run
 
-**Goal:** A mistagged release fails loudly before publishing; workflow comments
-tell the truth.
+**Goal:** The final bundle→agent translation is auditable without launching an
+agent.
 
-**Why:** Tags `0.3.0` and `0.1.6` lack the `v` prefix, so they silently never
-triggered `release.yml` (`tags: ["v*"]`). Separately, every workflow carries a
-comment claiming "Dependabot will pin by SHA on its next run," but Dependabot
-has only ever bumped floating major tags (v4→v6→v7) — the pinning policy is
-aspirational, not in effect.
+**Why:** The security story is "review before run", but the last step — bundle
+to `settings.json`/`mcp-servers.json`/`opencode.json`, the `--allowedTools`
+list, the assembled prompt, the exact argv — is observable today only by
+actually launching the agent or reading source. A dry run makes the last gate
+inspectable, and doubles as a debugging aid and a cheap building block for
+docs and the live smoke test.
 
 **Steps:**
-1. In `.github/workflows/release.yml` `build` job, add a step asserting
-   `${GITHUB_REF_NAME#v}` equals the built package version (e.g. compare
-   against `python -c "import ultra_plan; print(ultra_plan.__version__)"`);
-   fail the job on mismatch.
-2. Document the `vX.Y.Z` tag convention in CLAUDE.md's release process.
-3. Either SHA-pin the action refs for real or delete the misleading comments
-   from `ci.yml`, `release.yml`, `codeql.yml`.
+1. Add `--dry-run` to the `execute` subparser; thread it into
+   `execute_bundle`.
+2. In `executor.py`: perform config materialization, skill fetch (unless
+   `--no-fetch-skills`), and prompt assembly exactly as today; then write the
+   assembled prompt to `execution-prompt.md` in the bundle dir, print the
+   exact agent argv and the list of files written, and return without
+   launching the subprocess or prompting for confirmation.
+3. Document in README and `docs/EXECUTION_GUIDE.md` (the guide's worked
+   example can now show real `--dry-run` output).
 
-**Files:** `.github/workflows/release.yml`, `.github/workflows/ci.yml`,
-`.github/workflows/codeql.yml`, `CLAUDE.md`.
+**Files:** `src/ultra_plan/cli.py`, `src/ultra_plan/executor.py`,
+`tests/test_executor.py` / `tests/test_execute_integration.py`, `README.md`,
+`docs/EXECUTION_GUIDE.md`, `CHANGELOG.md`.
 
-**Acceptance:** Pushing a tag whose version ≠ package version fails the build
-job before the publish job runs. No workflow comment describes behavior that
-doesn't happen.
+**Acceptance:** `execute <dir> --dry-run` writes the agent config and
+`execution-prompt.md`, prints the argv, and launches nothing (test asserts no
+subprocess call). Exit code 0.
 
 ---
 
-## T9 — opencode permission parity (map or warn)
+## T16 — Re-plan with feedback from the review UI
 
-**Goal:** No bundle permission is silently ignored at execute time.
+**Goal:** A reviewer can reject a bundle with feedback and get a revised
+bundle without leaving the UI.
 
-**Why:** `build_opencode_config` (`src/ultra_plan/agent_setup.py`) maps only
-`write`/`edit`/`bash` from bundle permissions to opencode fields. `Read`,
-`WebFetch`, and `WebSearch` allow-entries approved in the review UI are
-silently dropped when executing with `--agent opencode`.
+**Why:** The pipeline is one-shot: plan → review → confirm. If the plan is
+wrong, the loop today is manual JSON editing (Save draft) or re-running `run`
+from scratch. A feedback loop turns the review gate into an iteration loop —
+the highest product-value item on this list.
 
 **Steps:**
-1. Map whatever opencode.json actually supports (check the current opencode
-   config schema — e.g. `webfetch` permission key).
-2. For genuinely unmappable permissions, log a warning at execute time naming
-   the dropped entries.
-3. Update the Claude→opencode permission-mapping table in
-   `docs/ARCHITECTURE.md`.
+1. New guarded `POST /replan` endpoint on the review server (same token,
+   origin, rate-limit, and body-size guards as `PUT /bundle`) accepting
+   `{"feedback": "<text>"}`.
+2. `serve()` gains an optional `replan` callback. `run_plan` passes one that
+   renders a revision prompt — original task + current bundle JSON + reviewer
+   feedback under the same `prompts/system.md` constraints — and invokes the
+   same hardened preflight agent (`AGENTS[agent]`, `DEFAULT_ALLOWED_TOOLS`).
+   `review_existing` builds the callback from a new `--agent` flag on
+   `review`. No callback → 404, so `serve()` stays usable standalone.
+3. On success: validate (`validate_bundle_friendly`), re-pin (`pin_skills`),
+   atomic-write `bundle.json`, return the revised bundle in the response body.
+   On failure: reuse the friendly-error 400 path.
+4. UI: a "Request changes" textarea + button; disable inputs and show progress
+   while in flight (the agent takes minutes — the server is a
+   `ThreadingHTTPServer`, so the UI stays responsive; set a generous fetch
+   timeout). Surface errors in `#status` per the T5 pattern.
+5. Tests: endpoint guard tests mirroring the `PUT /bundle` ones, a mocked
+   replan callback happy path, and the validation-failure path.
 
-**Files:** `src/ultra_plan/agent_setup.py`, `docs/ARCHITECTURE.md`,
-`tests/test_agent_setup.py`.
+**Files:** `src/ultra_plan/review/server.py`, `src/ultra_plan/review/static/`
+(`index.html`, `app.js`, `style.css`), `src/ultra_plan/orchestrator.py`,
+`src/ultra_plan/prompts/` (revision template), `src/ultra_plan/cli.py`,
+tests (`test_server_security.py`, `test_orchestrator.py`, new
+`test_replan.py`), `README.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`.
 
-**Acceptance:** Every permission in a confirmed bundle is either materialized
-into `opencode.json` or produces a visible warning; test covers both paths.
+**Acceptance:** From the UI, submitting feedback produces a revised, validated,
+re-pinned bundle rendered in place without restarting the CLI. All existing
+endpoint guards apply to `/replan`. Agent or validation failures appear in the
+status area, never a blank page. Preflight hardening is identical to `run`.
 
 ---
 
-## T10 — Minor code cleanups
+## T17 — Demo GIF, badges, and positioning
 
-**Goal:** Remove dead paths and one latent crash.
+**Goal:** A browsing visitor understands the tool and its differentiators in
+under 30 seconds.
 
-**Why / items:**
-- `src/ultra_plan/agents/_extract.py` (~line 38): assumes every
-  `prompt_recommendations` list item is a `str`; a non-string item raises an
-  unhandled `AttributeError`. Coerce with `str()` or skip non-strings.
-- `src/ultra_plan/_logging.py`: module-global `_configured` is written but
-  never read — remove.
-- `copy_static()` deprecated no-op shim (`src/ultra_plan/review/server.py`) is
-  still called from `orchestrator.py` (`run_plan`, `review_existing`). Remove
-  the call sites and the shim; note the removal in CHANGELOG under the next
-  minor version.
+**Why:** The README has one static screenshot and a walkthrough. Motion sells
+the review loop better; the badges planned in T1 never actually landed (the
+README header has none); and nothing explains why to use ultra-plan instead of
+just asking the agent to configure itself.
 
-**Files:** `src/ultra_plan/agents/_extract.py`, `src/ultra_plan/_logging.py`,
-`src/ultra_plan/review/server.py`, `src/ultra_plan/orchestrator.py`,
-`CHANGELOG.md`, tests touching `copy_static` if any.
+**Steps:**
+1. Record a short GIF against `ultra-plan review examples/sample-bundle`:
+   toggle a skill, edit a permission, Save draft, Confirm. Store as
+   `docs/media/review-flow.gif` (keep it a few MB at most so GitHub renders it
+   inline) and embed it under the existing screenshot.
+2. Add README header badges: CI status, PyPI version, Python versions,
+   license.
+3. Add a brief "Why ultra-plan" paragraph near the top: human review gate,
+   commit-pinned skills, least-privilege permission patches, write-only design
+   — versus letting an agent configure itself ad hoc.
 
-**Acceptance:** Behavior unchanged for valid input; non-string
-`prompt_recommendations` items no longer crash extraction; suite green at the
-coverage gate.
+**Files:** `README.md`, `docs/media/`.
+
+**Acceptance:** GIF and badges render on GitHub; the positioning paragraph is
+present; no claims drift from the code (cross-check against README's SECURITY
+section).
