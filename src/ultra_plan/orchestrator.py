@@ -11,7 +11,7 @@ from .agents import opencode as _opencode
 from .agents.claude import _PREFLIGHT_SETTINGS as _CLAUDE_PREFLIGHT_SETTINGS
 from .agents.opencode import _PREFLIGHT_CONFIG as _OPENCODE_PREFLIGHT_CONFIG
 from .prompts import render_prompt
-from .review.server import copy_static, serve
+from .review.server import serve
 from .skills_fetch import pin_skills
 from .validate import validate_bundle_friendly
 
@@ -80,7 +80,6 @@ def run_plan(
             json.dumps(_OPENCODE_PREFLIGHT_CONFIG, indent=2)
         )
 
-    copy_static(out_dir)
     log.info("bundle written to %s", out_dir)
     serve(out_dir, port=port, open_browser=open_browser)
     return out_dir
@@ -89,5 +88,4 @@ def run_plan(
 def review_existing(out_dir: Path, *, port: int, open_browser: bool) -> None:
     if not (out_dir / "bundle.json").exists():
         raise FileNotFoundError(f"No bundle.json at {out_dir}")
-    copy_static(out_dir)
     serve(out_dir, port=port, open_browser=open_browser)

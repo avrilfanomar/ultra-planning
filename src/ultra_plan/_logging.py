@@ -6,8 +6,6 @@ import sys
 _INFO_FORMAT = "[ultra-plan] %(message)s"
 _DEBUG_FORMAT = "[ultra-plan] %(levelname)s %(name)s: %(message)s"
 
-_configured = False
-
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
@@ -20,8 +18,6 @@ def configure_logging(*, quiet: bool = False, verbose: bool = False, debug: bool
     `--debug` enables DEBUG everywhere; `--verbose` only for `ultra_plan.*`.
     Re-entrant: safe to call multiple times; replaces existing ultra-plan handlers.
     """
-    global _configured
-
     if debug:
         root_level = logging.DEBUG
         pkg_level = logging.DEBUG
@@ -53,5 +49,3 @@ def configure_logging(*, quiet: bool = False, verbose: bool = False, debug: bool
     pkg = logging.getLogger("ultra_plan")
     pkg.setLevel(pkg_level)
     pkg.propagate = True
-
-    _configured = True

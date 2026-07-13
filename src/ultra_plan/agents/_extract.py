@@ -33,9 +33,12 @@ def extract_bundle(text: str) -> dict:
             if not recs:
                 bundle["prompt_recommendations"] = ""
             else:
-                # Convert list of recommendations to bullet-point string
+                # Convert list of recommendations to bullet-point string.
+                # Coerce each item to str first: agents occasionally emit
+                # non-string entries (numbers, nested objects), and calling
+                # .startswith on those would raise AttributeError.
                 bundle["prompt_recommendations"] = "\n".join(
-                    rec if rec.startswith("-") else f"- {rec}" for rec in recs
+                    s if (s := str(rec)).startswith("-") else f"- {s}" for rec in recs
                 )
 
     return bundle

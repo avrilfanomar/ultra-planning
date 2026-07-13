@@ -83,18 +83,6 @@ def write_derived_artifacts(out_dir: Path, bundle: dict) -> None:
     _atomic_write_text(out_dir / "expected-outcome.md", bundle.get("expected_outcome", ""))
 
 
-def copy_static(out_dir: Path) -> None:
-    """Deprecated no-op kept for backward compatibility.
-
-    Review-UI assets (index.html/app.js/style.css) are now served directly
-    from the package's STATIC_DIR. We intentionally no longer copy them into
-    the user's --out directory so UI assets do not get mixed with bundle
-    artifacts. Callers (e.g. orchestrator.py) may still invoke this; keeping
-    the function as a no-op avoids a breaking change.
-    """
-    return None
-
-
 class _Handler(BaseHTTPRequestHandler):
     out_dir: Path = Path(".")
     token: str = ""
