@@ -113,13 +113,15 @@ package (`review/static/`), not copied into the bundle directory.
 
 ## Version Management
 
-**The version is defined in TWO locations and must be kept in sync:**
+**The version is single-sourced from `src/ultra_plan/__init__.py`:**
 
-1. `src/ultra_plan/__init__.py` → `__version__ = "X.Y.Z"`
-2. `pyproject.toml` → `version = "X.Y.Z"`
+- `src/ultra_plan/__init__.py` → `__version__ = "X.Y.Z"` (the one place to edit)
+- `pyproject.toml` declares `dynamic = ["version"]` and resolves it at build
+  time via `[tool.setuptools.dynamic] version = {attr = "ultra_plan.__version__"}`.
+  Do **not** add a hardcoded `version =` back to `[project]`.
 
 **Release process:**
-1. Update both version strings to the new version (e.g., `0.3.4`)
+1. Update `__version__` in `src/ultra_plan/__init__.py` to the new version (e.g., `0.3.4`)
 2. Commit: `git commit -m "Release X.Y.Z"`
 3. Tag: `git tag vX.Y.Z` (e.g., `v0.3.4`)
 4. Push: `git push && git push --tags`

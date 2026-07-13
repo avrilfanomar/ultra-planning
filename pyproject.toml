@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ultra-plan"
-version = "0.3.3"
+dynamic = ["version"]
 description = "Ultra planning: web-sourced skills/tools/permissions bundle for coding agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -67,6 +67,9 @@ select = ["E", "F", "I", "UP", "B"]
 "src/ultra_plan/agents/_errors.py" = ["E402"]
 "src/ultra_plan/agents/_env.py" = ["E402"]
 "src/ultra_plan/skills_fetch.py" = ["E402"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ultra_plan.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
