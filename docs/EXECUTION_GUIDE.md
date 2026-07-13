@@ -14,12 +14,18 @@ The bundle must already exist (created by `ultra-plan run`). `<bundle-dir>` is t
 
 1. **Load** `bundle.json` from `<bundle-dir>`.
 2. **Materialize** the agent config into the bundle directory:
-   - Claude → `settings.json` (`permissions` block + `mcpServers` block)
-   - Opencode → `opencode.json` (coarse `permission` fields + `mcpServers` block)
+   - Claude → `settings.json` (permissions only) plus, when any enabled MCP
+     tool carries transport, a separate `mcp-servers.json`. MCP servers are
+     **not** written into `settings.json` — Claude Code does not read them from
+     there; `mcp-servers.json` is passed via `--mcp-config --strict-mcp-config`.
+   - Opencode → `opencode.json` (coarse `permission` fields + `mcp` block)
 3. **Build** the execution prompt by concatenating, in order: `# Skills`, `# Instructions` (from `prompt_recommendations`), `# Expected Outcome`, `# Plan` (from `plan_markdown`), `# Task`.
-4. **Build** the tool allowlist:
-   - `kind: "mcp"` → `mcp__<name>__*` wildcard
-   - other kinds → exact name (e.g. `WebSearch`)
+4. **Build** the tool allowlist (`--allowedTools`):
+   - `kind: "mcp"` (enabled) → `mcp__<name>__*` wildcard
+   - `kind: "cli"`/`"lib"` → **nothing**: these are install-only resources, not
+     runtime agent tools, so they never appear in the allowlist. Built-in tools
+     (e.g. `WebSearch`, `Write`) are auto-approved via `permissions.allow` in
+     `settings.json`, not through this list.
    - skip tools with `enabled: false`
 5. **Launch** the agent CLI as a subprocess with the prompt, allowlist, and config path.
 
@@ -58,10 +64,16 @@ Bundle input:
 }
 ```
 
-Generated `settings.json`:
+Generated `settings.json` (permissions only):
 ```json
 {
-  "permissions": {"allow": ["Write", "Edit"], "deny": ["Bash(rm:*)"]},
+  "permissions": {"allow": ["Write", "Edit"], "deny": ["Bash(rm:*)"]}
+}
+```
+
+Generated `mcp-servers.json` (separate file, passed via `--mcp-config`):
+```json
+{
   "mcpServers": {
     "postgres-mcp": {
       "command": "npx",
@@ -71,7 +83,8 @@ Generated `settings.json`:
 }
 ```
 
-Allowlist passed to Claude: `--allowedTools mcp__postgres-mcp__*`.
+Launched as:
+`claude … --settings <dir>/settings.json --mcp-config <dir>/mcp-servers.json --strict-mcp-config --allowedTools mcp__postgres-mcp__*`.
 
 ## Iterating on a bundle
 

@@ -402,6 +402,7 @@ def execute_bundle(
     yes: bool = False,
     timeout: int | None = None,
     fetch_skills: bool = True,
+    allow_unpinned: bool = False,
 ) -> subprocess.CompletedProcess:
     """Execute a bundle using the specified agent.
 
@@ -418,6 +419,9 @@ def execute_bundle(
             ``bundle_dir/skills/`` so they can be inlined into the prompt. This
             runs after the confirmation gate (post-review) and is best-effort:
             failures fall back to URL bullets.
+        allow_unpinned: If True, fetch skills that were never pinned (no
+            ``commit_sha``) by resolving their current ref, with no integrity
+            check. Default False refuses unpinned skills.
 
     Returns:
         The completed subprocess result.
@@ -458,7 +462,7 @@ def execute_bundle(
     # execution on a fetch failure.
     if fetch_skills:
         try:
-            fetched, failed = fetch_skill_bodies(bundle, bundle_dir)
+            fetched, failed = fetch_skill_bodies(bundle, bundle_dir, allow_unpinned=allow_unpinned)
             if fetched:
                 log.info("fetched %d skill(s) into %s/skills", len(fetched), bundle_dir)
             if failed:

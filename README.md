@@ -5,6 +5,8 @@ servers, and permission patches for a task by delegating discovery to
 a headless agent (Claude Code by default; opencode also supported). The
 bundle is written to disk; nothing is installed.
 
+Planned work is tracked in [ROADMAP.md](ROADMAP.md).
+
 ## WHAT IS IN A BUNDLE
 
 A bundle is a directory under `--out` (default `./ultra-plan/<slug>/`)
@@ -13,7 +15,9 @@ containing:
     bundle.json                 canonical, validated bundle
     preflight-settings.json     permissions used during planning (claude)
     preflight-config.json       permissions used during planning (opencode)
-    index.html, app.js, style.css   review UI (served locally)
+
+The review UI (`index.html`, `app.js`, `style.css`) is served locally from the
+installed package; it is not copied into the bundle directory.
 
 After you click Confirm in the review UI, the server also writes:
 
@@ -82,15 +86,53 @@ against prompt injection:
     variables; tokens, API keys, and `AWS_*`/`GITHUB_*` secrets are dropped.
   - The materialized `settings.json` denies `Read`, `Write`, `Edit`,
     `NotebookEdit`, and `Bash` regardless of any `--allowedTools` passed in.
-  - `WebFetch` denies `file://`, `http://localhost`, `http://127.0.0.1`,
-    and `http://169.254.169.254` (cloud metadata).
+  - `WebFetch` denies a broad set of local and cloud-metadata targets:
+    `file://`; `localhost`; IPv4 loopback (`127.0.0.0/8`); IPv6 loopback
+    (`::1`), link-local (`fe80::/10`), and unique-local (`fc00::/7`) ranges;
+    the AWS metadata endpoint (`169.254.169.254`); and the GCP metadata
+    endpoints (`metadata.google.internal`, `metadata.internal`).
   - Prompts are piped via stdin, so leading `-` cannot be parsed as a flag.
   - The agent runs in a fresh temp `cwd` containing only `settings.json`.
   - The preflight permissions are persisted to the bundle directory as
     `preflight-settings.json` (claude) or `preflight-config.json` (opencode)
     for transparency and audit purposes.
 
+**opencode caveat:** opencode's config supports only coarse allow/deny/ask
+permissions, so the URL-pattern `WebFetch` denylist above **cannot** be
+expressed when planning with `--agent opencode`. Environment scrubbing, the
+sandboxed temp `cwd`, and denial of file/edit/bash tools still apply, but SSRF
+protection during planning is weaker than with claude. Prefer claude for the
+planning (`run`) phase when fetching untrusted web content.
+
 These protections apply to `run` only. `execute` runs with the tools and
 permissions you confirmed in the review UI — review them before executing.
 
+Skill bodies fetched for `execute` are pinned: `run` resolves each GitHub skill
+to an immutable commit SHA and records a SHA-256 for every file, and `execute`
+refuses to run a skill whose downloaded bytes don't match (or that was never
+pinned, unless `--allow-unpinned` is passed). See *Skill pinning* below.
+
 See `src/ultra_plan/agents/_env.py` for the environment allowlist.
+
+## SKILL PINNING
+
+Skills are fetched from GitHub, and a mutable ref like `tree/main` can change
+between the moment you review a bundle and the moment you execute it. To close
+that gap, ultra-plan pins skills to immutable content:
+
+  - During `run` (after the bundle validates, before the review UI opens),
+    each enabled GitHub skill's `source_url` ref is resolved to a 40-hex commit
+    SHA via the GitHub API, and a SHA-256 is computed for every `*.md` file at
+    that commit. Both are recorded in `bundle.json` (`commit_sha` and a `files`
+    list). Pinning is best-effort — if it can't reach GitHub (offline, or rate
+    limited without a `GITHUB_TOKEN`), the skill is left unpinned and a warning
+    is logged; `run` still succeeds.
+  - During `execute` / `fetch-skills`, a pinned skill is downloaded **by its
+    commit SHA** (not the mutable ref) and every file's SHA-256 is verified.
+    A mismatch aborts that skill's fetch. A skill that was never pinned is
+    refused unless you pass `--allow-unpinned`, which restores the old
+    fetch-the-current-ref behavior for hand-authored or pre-pinning bundles.
+
+Because a `GITHUB_TOKEN`-less environment is rate limited, pinning may fail and
+you may need `--allow-unpinned` more often — that's the safe default for an
+integrity feature. Set `GITHUB_TOKEN`/`GH_TOKEN` to make pinning reliable.

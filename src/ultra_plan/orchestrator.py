@@ -12,6 +12,7 @@ from .agents.claude import _PREFLIGHT_SETTINGS as _CLAUDE_PREFLIGHT_SETTINGS
 from .agents.opencode import _PREFLIGHT_CONFIG as _OPENCODE_PREFLIGHT_CONFIG
 from .prompts import render_prompt
 from .review.server import copy_static, serve
+from .skills_fetch import pin_skills
 from .validate import validate_bundle_friendly
 
 log = get_logger(__name__)
@@ -52,6 +53,20 @@ def run_plan(
     bundle = AGENTS[agent](prompt, allowed_tools=DEFAULT_ALLOWED_TOOLS)
     bundle.setdefault("task", task)
     validate_bundle_friendly(bundle)
+
+    # Pin each GitHub skill to an immutable commit SHA + per-file sha256 so the
+    # content reviewed here is the content executed later. Best-effort: a skill
+    # that can't be reached is left unpinned (execute then requires
+    # --allow-unpinned for it) rather than failing the whole plan.
+    pinned, unpinned = pin_skills(bundle)
+    if pinned:
+        log.info("pinned %d skill(s) to commit SHA", len(pinned))
+    if unpinned:
+        log.warning(
+            "could not pin skill(s): %s (execute will require --allow-unpinned for these)",
+            ", ".join(unpinned),
+        )
+
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=2))
 

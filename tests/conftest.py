@@ -41,3 +41,17 @@ def _no_skill_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
     import ultra_plan.executor as _ex
 
     monkeypatch.setattr(_ex, "fetch_skill_bodies", lambda *_a, **_k: ([], []))
+
+
+@pytest.fixture(autouse=True)
+def _no_skill_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop ``run_plan``'s skill-pinning step from hitting the GitHub API.
+
+    ``run_plan`` pins each skill to a commit SHA after validation; neutralize
+    the hook so the suite stays offline and deterministic. Tests for the pinner
+    itself patch ``skills_fetch._fetch_bytes`` and call ``pin_skill`` directly,
+    which this does not touch (a test-body ``monkeypatch`` overrides this).
+    """
+    import ultra_plan.orchestrator as _orch
+
+    monkeypatch.setattr(_orch, "pin_skills", lambda _bundle: ([], []))

@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Skill pinning for supply-chain integrity.** `run` now resolves each GitHub skill's `source_url` ref to an immutable commit SHA and records a SHA-256 for every `*.md` file (`commit_sha` + `files` in `bundle.json`), after validation and before the review UI. `execute`/`fetch-skills` fetch pinned skills **by commit SHA** and verify each file's SHA-256, refusing a skill whose bytes don't match — closing the TOCTOU gap where a mutable ref (`tree/main`) could serve different content between review and execution. Pinning is done by ultra-plan, not the sandboxed planning agent.
+- `--allow-unpinned` flag on `execute` and `fetch-skills`: fetch skills that were never pinned (hand-authored or pre-pinning bundles) by resolving their current ref, with no integrity check. Unpinned skills are refused by default.
+- `commit_sha` and `files` (optional) fields on the skills schema.
+
+### Changed
+- Skill pinning adds a GitHub API dependency to `run`. It is best-effort: if pinning can't reach GitHub (offline, or rate limited without a `GITHUB_TOKEN`), the skill is left unpinned and a warning is logged; `run` still succeeds. `execute` then requires `--allow-unpinned` for those skills.
+
+### Fixed
+- Documentation drift: README and CLAUDE.md no longer claim the review UI files are copied into the bundle directory (they are served from the installed package); README's `WebFetch` denylist and opencode's weaker preflight are now described accurately. `docs/EXECUTION_GUIDE.md` corrected to describe the separate `mcp-servers.json` (not an `mcpServers` block in `settings.json`) and the fact that only `mcp` tools enter the `--allowedTools` list.
+
 ## [0.3.3] - 2026-05-29
 
 ### Added

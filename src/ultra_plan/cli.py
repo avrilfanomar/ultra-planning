@@ -79,6 +79,13 @@ def _build_parser() -> argparse.ArgumentParser:
              "skills/ directory before execution. By default they are fetched "
              "(from GitHub) so the content can be inlined into the prompt.",
     )
+    exe.add_argument(
+        "--allow-unpinned",
+        action="store_true",
+        help="Fetch skills that were never pinned to a commit SHA by resolving "
+             "their current GitHub ref, with no integrity check. By default "
+             "unpinned skills are refused.",
+    )
 
     fs = sub.add_parser(
         "fetch-skills",
@@ -89,6 +96,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="Re-fetch even when a skill's directory already has markdown.",
+    )
+    fs.add_argument(
+        "--allow-unpinned",
+        action="store_true",
+        help="Fetch skills that were never pinned to a commit SHA by resolving "
+             "their current GitHub ref, with no integrity check. By default "
+             "unpinned skills are refused.",
     )
 
     return p
@@ -122,7 +136,9 @@ def main(argv: list[str] | None = None) -> int:
             if not bundle_file.exists():
                 raise FileNotFoundError(f"No bundle.json found at {bundle_dir}")
             bundle = json.loads(bundle_file.read_text())
-            fetched, failed = fetch_skills(bundle, bundle_dir, force=args.force)
+            fetched, failed = fetch_skills(
+                bundle, bundle_dir, force=args.force, allow_unpinned=args.allow_unpinned
+            )
             log = get_logger(__name__)
             log.info("fetched %d skill(s); %d could not be fetched", len(fetched), len(failed))
             if failed:
@@ -147,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                 yes=args.yes,
                 timeout=args.timeout,
                 fetch_skills=not args.no_fetch_skills,
+                allow_unpinned=args.allow_unpinned,
             )
             return 0
 

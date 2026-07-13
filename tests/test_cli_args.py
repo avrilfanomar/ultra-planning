@@ -74,3 +74,13 @@ def test_execute_no_fetch_skills_flag():
     # Default is to fetch.
     ns2 = p.parse_args(["execute", "./out"])
     assert ns2.no_fetch_skills is False
+
+
+def test_allow_unpinned_flag():
+    p = _build_parser()
+    # execute
+    assert p.parse_args(["execute", "./out"]).allow_unpinned is False
+    assert p.parse_args(["execute", "./out", "--allow-unpinned"]).allow_unpinned is True
+    # fetch-skills
+    assert p.parse_args(["fetch-skills", "./out"]).allow_unpinned is False
+    assert p.parse_args(["fetch-skills", "./out", "--allow-unpinned"]).allow_unpinned is True
