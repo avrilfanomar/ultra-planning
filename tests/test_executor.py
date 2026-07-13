@@ -396,9 +396,11 @@ class TestMaterializedConfigMatchesBundle:
 
         cfg = json.loads((tmp_path / "opencode.json").read_text())
         perm = cfg["permission"]
-        # Bundle allow has "Write" → edit=allow (opencode has no "write" key).
-        assert perm["edit"] == "allow"
-        assert "write" not in perm
+        assert "write" not in perm  # opencode has no "write" key
+        # allow "Write" → edit=allow, but ask "Edit" overrides → edit=ask.
+        assert perm["edit"] == "ask"
+        # allow "WebFetch" → webfetch=allow.
+        assert perm["webfetch"] == "allow"
         # Bundle allow has "Bash(git:*)" but deny has "Bash(rm:*)" → bash=ask (deny wins).
         assert perm["bash"] == "ask"
 
@@ -466,7 +468,8 @@ class TestMaterializedConfigMatchesBundle:
         execute_bundle(tmp_path, agent="opencode", interactive=False, yes=True)
 
         cfg = json.loads((tmp_path / "opencode.json").read_text())
-        assert cfg["permission"]["edit"] == "allow"  # "Write" → edit
+        # "Write" → edit=allow, overridden by ask "Edit" → edit=ask.
+        assert cfg["permission"]["edit"] == "ask"
         assert cfg["permission"]["bash"] == "ask"
         assert set(cfg["mcp"].keys()) == {"postgres-mcp", "remote-mcp"}
 

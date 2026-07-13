@@ -188,6 +188,25 @@ class TestBuildOpencodeConfig:
         result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["read"] == "allow"
 
+    def test_ask_entry_maps_to_ask(self):
+        """A `permissions.ask` entry maps to the opencode value "ask"."""
+        bundle = {"permissions": {"ask": ["Read"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["read"] == "ask"
+
+    def test_ask_overrides_allow(self):
+        """ask takes precedence over allow for the same key."""
+        bundle = {"permissions": {"allow": ["Read"], "ask": ["Read"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["read"] == "ask"
+
+    def test_unmapped_ask_entry_reported(self):
+        """An unmappable `ask` entry is surfaced, not silently dropped."""
+        bundle = {"permissions": {"ask": ["SomeCustomTool"]}}
+        result, _skipped, unmapped = build_opencode_config(bundle)
+        assert "permission" not in result
+        assert unmapped == ["SomeCustomTool"]
+
     def test_allow_webfetch_maps_to_permission_webfetch(self):
         bundle = {"permissions": {"allow": ["WebFetch"]}}
         result, _skipped, _unmapped = build_opencode_config(bundle)

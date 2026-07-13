@@ -125,51 +125,57 @@ def build_opencode_config(bundle: dict) -> tuple[dict, list[str], list[str]]:
 
     Permission mapping logic
     ------------------------
-    Bundle ``permissions.allow``/``deny`` entries are mapped to opencode's
-    coarse permission keys via :data:`_OPENCODE_PERMISSION_KEYS` (``Read`` →
-    ``read``, ``Write``/``Edit`` → ``edit``, ``Bash`` → ``bash``, ``WebFetch``
-    → ``webfetch``, ``WebSearch`` → ``websearch``). An allowed entry sets its
-    key to ``"allow"``; a denied entry overrides it to ``"ask"`` (deny takes
-    precedence, and a deny with no matching allow still yields ``"ask"`` —
-    conservative when the user explicitly denied something).
+    Bundle ``permissions.allow``/``ask``/``deny`` entries are mapped to
+    opencode's coarse permission keys via :data:`_OPENCODE_PERMISSION_KEYS`
+    (``Read`` → ``read``, ``Write``/``Edit`` → ``edit``, ``Bash`` → ``bash``,
+    ``WebFetch`` → ``webfetch``, ``WebSearch`` → ``websearch``). An allowed
+    entry sets its key to ``"allow"``; an ask or denied entry overrides it to
+    ``"ask"`` (ask/deny take precedence, and an ask/deny with no matching allow
+    still yields ``"ask"`` — conservative when the user asked-to-confirm or
+    explicitly denied something).
 
     Returns a ``(config, skipped, unmapped)`` tuple:
     - ``skipped``: enabled MCP tool names whose bundle entry lacked transport
       (``command``/``url``) and were therefore omitted.
-    - ``unmapped``: distinct permission entries (from allow or deny) with no
-      opencode equivalent, so the caller can warn instead of silently dropping
-      them.
+    - ``unmapped``: distinct permission entries (from allow, ask, or deny) with
+      no opencode equivalent, so the caller can warn instead of silently
+      dropping them.
     """
     result: dict = {"$schema": "https://opencode.ai/config.json"}
     skipped: list[str] = []
 
     # --- permission ---
     permissions = bundle.get("permissions", {})
-    allow_list: list[str] = permissions.get("allow", [])
-    deny_list: list[str] = permissions.get("deny", [])
 
     perm_block: dict = {}
     unmapped: list[str] = []
     seen_unmapped: set[str] = set()
 
-    # Allow first, then deny — deny overrides to "ask". Entries with no opencode
-    # equivalent are collected (once each) so nothing is silently ignored.
-    for perm_entry in allow_list:
-        key = _opencode_permission_key(perm_entry)
-        if key is None:
-            if perm_entry not in seen_unmapped:
-                seen_unmapped.add(perm_entry)
-                unmapped.append(perm_entry)
-        else:
-            perm_block.setdefault(key, "allow")
-    for perm_entry in deny_list:
-        key = _opencode_permission_key(perm_entry)
-        if key is None:
-            if perm_entry not in seen_unmapped:
-                seen_unmapped.add(perm_entry)
-                unmapped.append(perm_entry)
-        else:
-            perm_block[key] = "ask"
+    def _apply(entries: list[str], value: str, *, override: bool) -> None:
+        """Map ``entries`` to opencode keys with ``value``.
+
+        ``override=True`` forces the value even over an existing "allow";
+        otherwise it only fills a key not yet set. Entries with no opencode
+        equivalent are collected once each so nothing is silently ignored.
+        """
+        for perm_entry in entries:
+            key = _opencode_permission_key(perm_entry)
+            if key is None:
+                if perm_entry not in seen_unmapped:
+                    seen_unmapped.add(perm_entry)
+                    unmapped.append(perm_entry)
+            elif override:
+                perm_block[key] = value
+            else:
+                perm_block.setdefault(key, value)
+
+    # allow → "allow"; ask and deny both → "ask" and override allow. deny and
+    # ask land on the same value, so their relative order is irrelevant; both
+    # correctly beat "allow" (conservative when the user asked-to-confirm or
+    # denied something).
+    _apply(permissions.get("allow", []), "allow", override=False)
+    _apply(permissions.get("ask", []), "ask", override=True)
+    _apply(permissions.get("deny", []), "ask", override=True)
 
     if perm_block:
         result["permission"] = perm_block

@@ -112,7 +112,7 @@ The bundle uses Claude-style permission strings. The opencode config builder map
 | `"Bash(...)"` | `bash: "allow"` |
 | `"WebFetch(...)"` | `webfetch: "allow"` |
 | `"WebSearch"` | `websearch: "allow"` |
-| Same key in deny | `<field>: "ask"` (deny widens to ask) |
+| Same key in `ask` or `deny` | `<field>: "ask"` (ask/deny widen to ask, overriding allow) |
 
 Patterns are reduced to their base tool name before lookup (`Bash(git:*)` → `bash`, `WebFetch(domain:x)` → `webfetch`). Any permission entry with **no** opencode equivalent is **not** silently dropped: `build_opencode_config()` returns it in an `unmapped` list, and `executor` logs a warning at execute time (`"Permissions with no opencode equivalent (not enforced): …"`).
 
