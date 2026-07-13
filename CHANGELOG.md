@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file. The format is b
 - `commit_sha` and `files` (optional) fields on the skills schema.
 
 ### Changed
+- Release workflow now verifies the pushed tag matches the packaged version (`${GITHUB_REF_NAME#v}` == `ultra_plan.__version__`) and fails before publish on a mismatch, and the `vX.Y.Z` tag convention is documented; past tags without the `v` prefix (`0.3.0`, `0.1.6`) silently missed the `v*` release trigger. Workflow comments no longer claim Dependabot SHA-pins actions — it bumps floating major-version tags.
 - Version is now single-sourced from `ultra_plan.__version__`: `pyproject.toml` declares `dynamic = ["version"]` and resolves it via `[tool.setuptools.dynamic]`, so the version is edited in exactly one place. This prevents the `__init__.py`/`pyproject.toml` mismatches that shipped in past releases.
 - Skill pinning adds a GitHub API dependency to `run`. It is best-effort: if pinning can't reach GitHub (offline, or rate limited without a `GITHUB_TOKEN`), the skill is left unpinned and a warning is logged; `run` still succeeds. `execute` then requires `--allow-unpinned` for those skills.
 

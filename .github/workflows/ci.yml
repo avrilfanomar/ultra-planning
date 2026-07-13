@@ -26,8 +26,8 @@ jobs:
           - { os: windows-latest, python-version: "3.12" }
 
     steps:
-      # Action references use floating major-version tags. Dependabot is
-      # configured to send PRs that pin them by SHA on the next weekly run.
+      # Action references use floating major-version tags (e.g. @v7); Dependabot
+      # bumps those majors weekly. They are not SHA-pinned.
       - name: Checkout
         uses: actions/checkout@v7
 

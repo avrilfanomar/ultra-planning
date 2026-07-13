@@ -127,6 +127,13 @@ package (`review/static/`), not copied into the bundle directory.
 4. Push: `git push && git push --tags`
 5. GitHub Actions will build and publish to PyPI automatically on tag push
 
+**Tag convention (enforced):** release tags **must** be `vX.Y.Z` — the leading
+`v` is required (the release workflow triggers only on `v*`, and past tags
+without it, `0.3.0` and `0.1.6`, silently never published). The release workflow
+also asserts `${GITHUB_REF_NAME#v}` equals `ultra_plan.__version__` and fails
+before publish on a mismatch, so a mistagged or version-drifted release cannot
+reach PyPI.
+
 ## JSON Schemas
 
 Validation schemas live in `src/ultra_plan/schema/`:

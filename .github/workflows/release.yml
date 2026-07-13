@@ -17,7 +17,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Floating tags; Dependabot will pin by SHA on its next run.
+      # Actions are referenced by floating major-version tags (e.g. @v7);
+      # Dependabot bumps those majors weekly. They are not SHA-pinned.
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -26,6 +27,18 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+
+      # Fail loudly if the tag and the packaged version disagree. Tags must be
+      # vX.Y.Z; the version is single-sourced from ultra_plan.__version__.
+      - name: Verify tag matches package version
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          pkg_version="$(python -c 'import re,pathlib; print(re.search(r"__version__\s*=\s*[\"\x27]([^\"\x27]+)", pathlib.Path("src/ultra_plan/__init__.py").read_text()).group(1))')"
+          echo "tag: ${GITHUB_REF_NAME} -> ${tag_version}; package: ${pkg_version}"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package version ${pkg_version}. Tags must be vX.Y.Z matching ultra_plan.__version__." >&2
+            exit 1
+          fi
 
       - name: Install build tooling
         run: |

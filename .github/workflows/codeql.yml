@@ -24,7 +24,8 @@ jobs:
       actions: read
       contents: read
     steps:
-      # Floating tags; Dependabot will pin by SHA on its next run.
+      # Floating major-version tags (e.g. @v7); Dependabot bumps them weekly.
+      # They are not SHA-pinned.
       - name: Checkout
         uses: actions/checkout@v7
 
