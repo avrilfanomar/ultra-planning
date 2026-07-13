@@ -7,6 +7,13 @@ bundle is written to disk; nothing is installed.
 
 Planned work is tracked in [ROADMAP.md](ROADMAP.md).
 
+![The ultra-plan review UI: six panels showing the expected outcome, prompt
+recommendations, plan, skills, tools, and permission patch for a bundle, with a
+Confirm button.](docs/media/review-ui.png)
+
+*The review UI for the sample bundle — every skill, tool, and permission is
+editable and toggleable before you confirm. See the [walkthrough](#walkthrough).*
+
 ## WHAT IS IN A BUNDLE
 
 A bundle is a directory under `--out` (default `./ultra-plan/<slug>/`)
@@ -75,6 +82,46 @@ default execute is interactive; `--headless` runs non-interactively with
 JSON output.
 
 For the full flag list run `ultra-plan <command> --help`.
+
+## WALKTHROUGH
+
+End to end, from a task to a running agent. Live planning needs the `claude`
+CLI (or `opencode`) on your `$PATH`; the review step below runs without either.
+
+**1. Plan.** Describe the task; the headless agent discovers candidate skills,
+tools, MCP servers, and a permission patch, and writes a validated bundle:
+
+    ultra-plan "Create a simple Python CLI calculator" --out ./ultra-plan/calc
+
+This produces `./ultra-plan/calc/bundle.json` (plus the `preflight-*.json`
+permissions used during planning), then starts the review server and opens your
+browser.
+
+**2. Review.** You do not have to run `run` to see the UI — any existing bundle
+directory can be re-opened. The screenshot above is exactly this command against
+the checked-in sample bundle:
+
+    ultra-plan review examples/sample-bundle
+    [ultra-plan] review UI: http://127.0.0.1:7788/
+
+Each panel is editable: rewrite the expected outcome, plan, prompt
+recommendations, or permission patch in place, and toggle individual skills and
+tools on or off. Nothing is written and nothing is installed until you click
+**Confirm**.
+
+**3. Confirm.** Confirming persists the reviewed decisions next to the bundle:
+`expected-outcome.md`, `plan.md`, `prompt-recommendations.md`, and
+`skills.json` / `tools.json` (enabled items only).
+
+**4. Execute.** `execute` materializes the agent config from `bundle.json`,
+fetches (and verifies — see *Skill pinning*) enabled skill bodies, builds the
+execution prompt, and launches the agent with the tools and permissions you
+approved:
+
+    ultra-plan execute ./ultra-plan/calc
+
+By default this is interactive; add `--headless` for a non-interactive run with
+JSON output.
 
 ## SECURITY
 

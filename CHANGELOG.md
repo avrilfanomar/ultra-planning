@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- Review-UI screenshot (`docs/media/review-ui.png`) and an end-to-end **Walkthrough** section in the README (plan → review → confirm → execute), so the review UI — the core differentiator — is documented visually and a newcomer can follow a full run without reading source.
 - **Skill pinning for supply-chain integrity.** `run` now resolves each GitHub skill's `source_url` ref to an immutable commit SHA and records a SHA-256 for every `*.md` file (`commit_sha` + `files` in `bundle.json`), after validation and before the review UI. `execute`/`fetch-skills` fetch pinned skills **by commit SHA** and verify each file's SHA-256, refusing a skill whose bytes don't match — closing the TOCTOU gap where a mutable ref (`tree/main`) could serve different content between review and execution. Pinning is done by ultra-plan, not the sandboxed planning agent.
 - `--allow-unpinned` flag on `execute` and `fetch-skills`: fetch skills that were never pinned (hand-authored or pre-pinning bundles) by resolving their current ref, with no integrity check. Unpinned skills are refused by default.
 - `commit_sha` and `files` (optional) fields on the skills schema.
