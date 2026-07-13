@@ -7,10 +7,30 @@ function getToken() {
   return m ? m.getAttribute("content") : "";
 }
 
+async function serverError(r) {
+  // Pull the server's friendly `{"error": ...}` message out of a non-2xx
+  // response, falling back to the HTTP status if the body isn't JSON.
+  try {
+    const data = await r.json();
+    if (data && data.error) return data.error;
+  } catch {
+    /* body wasn't JSON — fall through to the status line */
+  }
+  return `HTTP ${r.status} ${r.statusText}`.trim();
+}
+
 async function load() {
-  const r = await fetch("/bundle");
-  bundle = await r.json();
-  render();
+  try {
+    const r = await fetch("/bundle");
+    if (!r.ok) {
+      setStatus("failed to load bundle: " + (await serverError(r)), true);
+      return;
+    }
+    bundle = await r.json();
+    render();
+  } catch (e) {
+    setStatus("could not reach the review server: " + e.message, true);
+  }
 }
 
 function render() {
@@ -140,13 +160,27 @@ function setStatus(msg, err) {
 }
 
 $("confirm").onclick = async () => {
-  const b = collect();
-  const r = await fetch("/confirm", {
-    method: "POST",
-    headers: { "X-Ultra-Plan-Token": getToken(), "Content-Type": "application/json" },
-    body: JSON.stringify(b),
-  });
-  setStatus(r.ok ? "confirmed — artifacts written, server exiting" : "confirm failed", !r.ok);
+  let b;
+  try {
+    b = collect();
+  } catch {
+    // collect() already surfaced the error (e.g. invalid permissions JSON).
+    return;
+  }
+  try {
+    const r = await fetch("/confirm", {
+      method: "POST",
+      headers: { "X-Ultra-Plan-Token": getToken(), "Content-Type": "application/json" },
+      body: JSON.stringify(b),
+    });
+    if (r.ok) {
+      setStatus("confirmed — artifacts written, server exiting", false);
+    } else {
+      setStatus("confirm failed: " + (await serverError(r)), true);
+    }
+  } catch (e) {
+    setStatus("confirm failed: could not reach the review server: " + e.message, true);
+  }
 };
 
 $("expand-all").onclick = () => {

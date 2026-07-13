@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file. The format is b
 - Skill pinning adds a GitHub API dependency to `run`. It is best-effort: if pinning can't reach GitHub (offline, or rate limited without a `GITHUB_TOKEN`), the skill is left unpinned and a warning is logged; `run` still succeeds. `execute` then requires `--allow-unpinned` for those skills.
 
 ### Fixed
+- Review UI now surfaces server errors instead of swallowing them: a failed confirm shows the server's actual message (schema-validation pointer, token/origin, rate-limit, or too-large body) rather than a generic "confirm failed", and a failed initial load or an unreachable server shows a visible error instead of a blank page.
 - Documentation drift: README and CLAUDE.md no longer claim the review UI files are copied into the bundle directory (they are served from the installed package); README's `WebFetch` denylist and opencode's weaker preflight are now described accurately. `docs/EXECUTION_GUIDE.md` corrected to describe the separate `mcp-servers.json` (not an `mcpServers` block in `settings.json`) and the fact that only `mcp` tools enter the `--allowedTools` list.
 
 ## [0.3.3] - 2026-05-29
