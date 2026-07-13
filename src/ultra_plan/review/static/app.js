@@ -183,6 +183,30 @@ $("confirm").onclick = async () => {
   }
 };
 
+$("save-draft").onclick = async () => {
+  let b;
+  try {
+    b = collect();
+  } catch {
+    // collect() already surfaced the error (e.g. invalid permissions JSON).
+    return;
+  }
+  try {
+    const r = await fetch("/bundle", {
+      method: "PUT",
+      headers: { "X-Ultra-Plan-Token": getToken(), "Content-Type": "application/json" },
+      body: JSON.stringify(b),
+    });
+    if (r.ok) {
+      setStatus("draft saved — bundle.json updated, server still running", false);
+    } else {
+      setStatus("save failed: " + (await serverError(r)), true);
+    }
+  } catch (e) {
+    setStatus("save failed: could not reach the review server: " + e.message, true);
+  }
+};
+
 $("expand-all").onclick = () => {
   document.querySelectorAll("details").forEach((d) => (d.open = true));
 };
