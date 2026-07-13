@@ -20,7 +20,7 @@ def build_claude_settings(bundle: dict) -> tuple[dict, list[str]]:
     ``~/.claude.json`` or is loaded via ``--mcp-config``). See
     :func:`build_claude_mcp_config`, which produces the ``--mcp-config`` payload.
     The returned ``skipped`` list is always empty here and kept only so the
-    ``(dict, list)`` shape matches :func:`build_opencode_config`.
+    ``(dict, skipped)`` shape matches :func:`build_claude_mcp_config`.
     """
     result: dict = {}
     skipped: list[str] = []
@@ -89,7 +89,35 @@ def build_claude_mcp_config(bundle: dict) -> tuple[dict, list[str]]:
     return config, skipped
 
 
-def build_opencode_config(bundle: dict) -> tuple[dict, list[str]]:
+# Map a Claude-style permission tool name to opencode's coarse permission key.
+# opencode has no separate "write" key — file creation and mutation are both
+# governed by "edit" — so Write, Edit, and NotebookEdit all collapse to "edit".
+# opencode's permission object supports: read, edit, bash, webfetch, websearch
+# (among others); see https://opencode.ai/config.json.
+_OPENCODE_PERMISSION_KEYS = {
+    "Read": "read",
+    "Write": "edit",
+    "Edit": "edit",
+    "MultiEdit": "edit",
+    "NotebookEdit": "edit",
+    "Bash": "bash",
+    "WebFetch": "webfetch",
+    "WebSearch": "websearch",
+}
+
+
+def _opencode_permission_key(entry: str) -> str | None:
+    """Map a permission entry (e.g. ``"Bash(git:*)"``) to an opencode key.
+
+    Patterns like ``Bash(git:*)`` or ``WebFetch(domain:x)`` are reduced to
+    their base tool name before lookup. Returns ``None`` for entries with no
+    opencode equivalent so callers can surface them instead of dropping them.
+    """
+    base = entry.split("(", 1)[0].strip()
+    return _OPENCODE_PERMISSION_KEYS.get(base)
+
+
+def build_opencode_config(bundle: dict) -> tuple[dict, list[str], list[str]]:
     """Build an opencode.json body from a bundle.
 
     Always includes ``$schema``. Other keys are only included when they
@@ -97,19 +125,20 @@ def build_opencode_config(bundle: dict) -> tuple[dict, list[str]]:
 
     Permission mapping logic
     ------------------------
-    Bundle ``permissions.allow`` entries are inspected for patterns:
-    - Exact ``"Write"`` → ``permission.write = "allow"``
-    - Exact ``"Edit"`` → ``permission.edit = "allow"``
-    - Starts with ``"Bash"`` → ``permission.bash = "allow"``
+    Bundle ``permissions.allow``/``deny`` entries are mapped to opencode's
+    coarse permission keys via :data:`_OPENCODE_PERMISSION_KEYS` (``Read`` →
+    ``read``, ``Write``/``Edit`` → ``edit``, ``Bash`` → ``bash``, ``WebFetch``
+    → ``webfetch``, ``WebSearch`` → ``websearch``). An allowed entry sets its
+    key to ``"allow"``; a denied entry overrides it to ``"ask"`` (deny takes
+    precedence, and a deny with no matching allow still yields ``"ask"`` —
+    conservative when the user explicitly denied something).
 
-    Bundle ``permissions.deny`` entries with matching patterns override the
-    value to ``"ask"`` (i.e. deny takes precedence over allow). A deny entry
-    whose pattern was never in allow still produces a ``"ask"`` value — the
-    intent is to be conservative when the user explicitly denied something.
-
-    Returns a ``(config, skipped)`` tuple. ``skipped`` is the list of enabled
-    MCP tool names whose bundle entry lacked transport (``command``/``url``)
-    and were therefore omitted.
+    Returns a ``(config, skipped, unmapped)`` tuple:
+    - ``skipped``: enabled MCP tool names whose bundle entry lacked transport
+      (``command``/``url``) and were therefore omitted.
+    - ``unmapped``: distinct permission entries (from allow or deny) with no
+      opencode equivalent, so the caller can warn instead of silently dropping
+      them.
     """
     result: dict = {"$schema": "https://opencode.ai/config.json"}
     skipped: list[str] = []
@@ -120,30 +149,27 @@ def build_opencode_config(bundle: dict) -> tuple[dict, list[str]]:
     deny_list: list[str] = permissions.get("deny", [])
 
     perm_block: dict = {}
+    unmapped: list[str] = []
+    seen_unmapped: set[str] = set()
 
-    def _matches_key(entry: str, key: str) -> bool:
-        """Return True when *entry* pattern maps to the given broad key."""
-        if key == "write":
-            return entry == "Write"
-        if key == "edit":
-            return entry == "Edit"
-        if key == "bash":
-            return entry == "Bash" or entry.startswith("Bash(")
-        return False
-
-    # Build initial values from allow list
-    for broad_key in ("write", "edit", "bash"):
-        for allow_entry in allow_list:
-            if _matches_key(allow_entry, broad_key):
-                perm_block[broad_key] = "allow"
-                break
-
-    # Deny overrides: any matching deny entry forces "ask"
-    for broad_key in ("write", "edit", "bash"):
-        for deny_entry in deny_list:
-            if _matches_key(deny_entry, broad_key):
-                perm_block[broad_key] = "ask"
-                break
+    # Allow first, then deny — deny overrides to "ask". Entries with no opencode
+    # equivalent are collected (once each) so nothing is silently ignored.
+    for perm_entry in allow_list:
+        key = _opencode_permission_key(perm_entry)
+        if key is None:
+            if perm_entry not in seen_unmapped:
+                seen_unmapped.add(perm_entry)
+                unmapped.append(perm_entry)
+        else:
+            perm_block.setdefault(key, "allow")
+    for perm_entry in deny_list:
+        key = _opencode_permission_key(perm_entry)
+        if key is None:
+            if perm_entry not in seen_unmapped:
+                seen_unmapped.add(perm_entry)
+                unmapped.append(perm_entry)
+        else:
+            perm_block[key] = "ask"
 
     if perm_block:
         result["permission"] = perm_block
@@ -177,7 +203,7 @@ def build_opencode_config(bundle: dict) -> tuple[dict, list[str]]:
     if mcp_block:
         result["mcp"] = mcp_block
 
-    return result, skipped
+    return result, skipped, unmapped
 
 
 def build_skills_context(

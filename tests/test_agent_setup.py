@@ -103,43 +103,46 @@ class TestBuildClaudeMcpConfig:
 # build_opencode_config
 # ---------------------------------------------------------------------------
 #
-# The permission-mapping tests below lock in *current* behaviour, including
-# the deny-widens-to-ask semantics flagged in the improvement plan: when a
-# deny entry matches one of the broad keys (write/edit/bash), the resulting
-# value is "ask" rather than "deny" — even when the same key was previously
-# resolved to "allow" via an allow entry. This is intentional documentation
-# of present behaviour, not an endorsement of it.
+# The deny-widens-to-ask semantics are intentional: when a deny entry matches
+# one of the permission keys, the resulting value is "ask" rather than "deny" —
+# even when the same key was previously resolved to "allow" via an allow entry.
+# This is conservative documentation of present behaviour.
+#
+# opencode has no "write" permission key — file creation and mutation are both
+# governed by "edit" — so Write, Edit, and NotebookEdit all map to "edit".
 
 class TestBuildOpencodeConfig:
     def test_schema_always_present(self):
-        result, _skipped = build_opencode_config({})
+        result, _skipped, _unmapped = build_opencode_config({})
         assert result["$schema"] == "https://opencode.ai/config.json"
 
-    def test_allow_write_maps_to_permission_write(self):
+    def test_allow_write_maps_to_permission_edit(self):
+        # opencode has no separate "write" key; Write is a file mutation → edit.
         bundle = {"permissions": {"allow": ["Write"]}}
-        result, _skipped = build_opencode_config(bundle)
-        assert result["permission"]["write"] == "allow"
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["edit"] == "allow"
+        assert "write" not in result["permission"]
 
     def test_allow_edit_maps_to_permission_edit(self):
         bundle = {"permissions": {"allow": ["Edit"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["edit"] == "allow"
 
     def test_allow_bash_maps_to_permission_bash(self):
         bundle = {"permissions": {"allow": ["Bash(git:*)"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["bash"] == "allow"
 
     def test_deny_overrides_allow(self):
         bundle = {"permissions": {"allow": ["Bash(git:*)"], "deny": ["Bash(rm:*)"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         # deny takes precedence
         assert result["permission"]["bash"] == "ask"
 
     def test_deny_without_allow_still_produces_ask(self):
         """A deny entry with no matching allow still emits 'ask'."""
         bundle = {"permissions": {"deny": ["Bash(rm:*)"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["bash"] == "ask"
 
     # --- Permission mapping edge cases (locking in current semantics) ---
@@ -147,7 +150,7 @@ class TestBuildOpencodeConfig:
     def test_allow_bash_prefix_form(self):
         """`Bash(ls)` (prefix form) maps to allow — the parameterized variant."""
         bundle = {"permissions": {"allow": ["Bash(ls)"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["bash"] == "allow"
 
     def test_deny_bash_rm_with_allow_bash_ls_widens_to_ask(self):
@@ -158,50 +161,96 @@ class TestBuildOpencodeConfig:
                 "deny": ["Bash(rm -rf /)"],
             }
         }
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["bash"] == "ask"
 
     def test_deny_bare_bash_no_allow_is_ask(self):
         """deny `Bash` (no allow entry) -> bash == "ask"."""
         bundle = {"permissions": {"deny": ["Bash"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["bash"] == "ask"
 
-    def test_allow_write_and_edit_both_map(self):
-        """allow `Write` and `Edit` -> both write and edit map to "allow"."""
+    def test_allow_write_and_edit_both_map_to_edit(self):
+        """allow `Write` and `Edit` -> both collapse to a single edit="allow"."""
         bundle = {"permissions": {"allow": ["Write", "Edit"]}}
-        result, _skipped = build_opencode_config(bundle)
-        assert result["permission"]["write"] == "allow"
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["edit"] == "allow"
+        assert "write" not in result["permission"]
 
     def test_deny_edit_no_matching_allow_is_ask(self):
         """deny `Edit` with no allow entry -> edit == "ask"."""
         bundle = {"permissions": {"deny": ["Edit"]}}
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["permission"]["edit"] == "ask"
+
+    def test_allow_read_maps_to_permission_read(self):
+        bundle = {"permissions": {"allow": ["Read"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["read"] == "allow"
+
+    def test_allow_webfetch_maps_to_permission_webfetch(self):
+        bundle = {"permissions": {"allow": ["WebFetch"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["webfetch"] == "allow"
+
+    def test_allow_websearch_maps_to_permission_websearch(self):
+        bundle = {"permissions": {"allow": ["WebSearch"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["websearch"] == "allow"
+
+    def test_webfetch_prefix_form_maps(self):
+        """`WebFetch(domain:example.com)` reduces to its base name → webfetch."""
+        bundle = {"permissions": {"allow": ["WebFetch(domain:example.com)"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["webfetch"] == "allow"
+
+    def test_notebookedit_maps_to_edit(self):
+        bundle = {"permissions": {"allow": ["NotebookEdit"]}}
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        assert result["permission"]["edit"] == "allow"
+
+    def test_unmapped_permission_reported_not_dropped(self):
+        """A permission with no opencode equivalent is returned, not swallowed."""
+        bundle = {"permissions": {"allow": ["SomeCustomTool"], "deny": ["AnotherTool"]}}
+        result, _skipped, unmapped = build_opencode_config(bundle)
+        assert "permission" not in result
+        assert unmapped == ["SomeCustomTool", "AnotherTool"]
+
+    def test_unmapped_permission_deduplicated(self):
+        """The same unmapped entry in allow and deny is reported once."""
+        bundle = {"permissions": {"allow": ["Custom"], "deny": ["Custom"]}}
+        _result, _skipped, unmapped = build_opencode_config(bundle)
+        assert unmapped == ["Custom"]
+
+    def test_mapped_permissions_not_in_unmapped(self):
+        bundle = {"permissions": {"allow": ["Read", "Edit", "Bash(ls)"]}}
+        _result, _skipped, unmapped = build_opencode_config(bundle)
+        assert unmapped == []
 
     # --- end edge cases ---
 
     def test_valid_bundle_permissions(self):
         bundle = valid_bundle()
         # allow: ["WebFetch"], deny: ["Bash(rm:*)"]
-        result, _skipped = build_opencode_config(bundle)
-        # WebFetch doesn't match write/edit/bash → no write/edit key
+        result, _skipped, _unmapped = build_opencode_config(bundle)
+        # No write/edit involved here
         assert "write" not in result.get("permission", {})
         assert "edit" not in result.get("permission", {})
+        # WebFetch is now mapped → webfetch: "allow"
+        assert result["permission"]["webfetch"] == "allow"
         # Bash(rm:*) is in deny → bash: "ask"
         assert result["permission"]["bash"] == "ask"
 
     def test_mcp_without_transport_skipped(self):
         bundle = valid_bundle()
-        result, skipped = build_opencode_config(bundle)
+        result, skipped, _unmapped = build_opencode_config(bundle)
         assert "mcp" not in result
         assert "postgres-mcp" in skipped
 
     def test_mcp_with_command_list(self):
         bundle = valid_bundle()
         bundle["tools"][0]["command"] = ["npx", "-y", "@mcp/server"]
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         entry = result["mcp"]["postgres-mcp"]
         assert entry["type"] == "local"
         assert entry["command"] == ["npx", "-y", "@mcp/server"]
@@ -210,13 +259,13 @@ class TestBuildOpencodeConfig:
     def test_mcp_with_command_string_normalized_to_list(self):
         bundle = valid_bundle()
         bundle["tools"][0]["command"] = "npx"
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         assert result["mcp"]["postgres-mcp"]["command"] == ["npx"]
 
     def test_mcp_with_url(self):
         bundle = valid_bundle()
         bundle["tools"][0]["url"] = "https://mcp.example.com"
-        result, _skipped = build_opencode_config(bundle)
+        result, _skipped, _unmapped = build_opencode_config(bundle)
         entry = result["mcp"]["postgres-mcp"]
         assert entry["type"] == "remote"
         assert entry["url"] == "https://mcp.example.com"
@@ -225,12 +274,12 @@ class TestBuildOpencodeConfig:
         bundle = valid_bundle()
         bundle["tools"][0]["enabled"] = False
         bundle["tools"][0]["command"] = "npx"
-        result, skipped = build_opencode_config(bundle)
+        result, skipped, _unmapped = build_opencode_config(bundle)
         assert "mcp" not in result
         assert skipped == []
 
     def test_empty_bundle_only_schema(self):
-        result, _skipped = build_opencode_config({})
+        result, _skipped, _unmapped = build_opencode_config({})
         assert list(result.keys()) == ["$schema"]
 
 

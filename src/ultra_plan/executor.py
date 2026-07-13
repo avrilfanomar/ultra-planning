@@ -112,9 +112,14 @@ def _materialize_agent_config(bundle: dict, bundle_dir: Path, agent: str) -> Pat
             written = written or mcp_dest
         return written
     elif agent == "opencode":
-        cfg, skipped = build_opencode_config(bundle)
+        cfg, skipped, unmapped = build_opencode_config(bundle)
         if skipped:
             log.warning("MCP tools missing transport, skipped: %s", ", ".join(skipped))
+        if unmapped:
+            log.warning(
+                "Permissions with no opencode equivalent (not enforced): %s",
+                ", ".join(unmapped),
+            )
         # Only write when there is content beyond the bare $schema key
         if not any(k != "$schema" for k in cfg):
             return None

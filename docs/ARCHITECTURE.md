@@ -103,14 +103,18 @@ bundle.json ──▶ materialize config ──▶ fetch skills ──▶ build 
 
 ## Permission mapping (Claude → Opencode)
 
-The bundle uses Claude-style permission strings. The opencode config builder maps them to coarse fields:
+The bundle uses Claude-style permission strings. The opencode config builder maps them to opencode's coarse permission keys. opencode has **no** separate `write` key — file creation and mutation are both governed by `edit` — so `Write`, `Edit`, `MultiEdit`, and `NotebookEdit` all collapse to `edit`.
 
-| Bundle pattern | Opencode field |
+| Bundle pattern (in allow) | Opencode field |
 |---|---|
-| `"Write"` in allow | `write: "allow"` |
-| `"Edit"` in allow | `edit: "allow"` |
-| `"Bash(...)"` in allow | `bash: "allow"` |
-| Same key in deny | `<field>: "ask"` |
+| `"Read"` | `read: "allow"` |
+| `"Write"`, `"Edit"`, `"MultiEdit"`, `"NotebookEdit"` | `edit: "allow"` |
+| `"Bash(...)"` | `bash: "allow"` |
+| `"WebFetch(...)"` | `webfetch: "allow"` |
+| `"WebSearch"` | `websearch: "allow"` |
+| Same key in deny | `<field>: "ask"` (deny widens to ask) |
+
+Patterns are reduced to their base tool name before lookup (`Bash(git:*)` → `bash`, `WebFetch(domain:x)` → `webfetch`). Any permission entry with **no** opencode equivalent is **not** silently dropped: `build_opencode_config()` returns it in an `unmapped` list, and `executor` logs a warning at execute time (`"Permissions with no opencode equivalent (not enforced): …"`).
 
 MCP servers map directly in both agents. For Claude they are written to `mcp-servers.json` (a `{"mcpServers": {...}}` payload loaded via `--mcp-config`, since Claude ignores `mcpServers` in `settings.json`) with `command` split into `command`+`args`. For Opencode they go into `opencode.json`'s `mcp` block (`type: local`+`command` list, or `type: remote`+`url`).
 
