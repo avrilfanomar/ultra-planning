@@ -172,6 +172,106 @@ def test_headless_requires_yes(tmp_path: Path):
         execute_bundle(tmp_path, agent="claude", interactive=False, yes=False)
 
 
+def test_execute_bundle_dry_run_claude_no_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """--dry-run materializes config, writes execution-prompt.md, prints the argv, launches nothing."""
+    bundle_file = tmp_path / "bundle.json"
+    bundle = valid_bundle()
+    bundle_file.write_text(json.dumps(bundle))
+
+    def mock_run(*args, **kwargs):
+        raise AssertionError("subprocess.run must not be called during --dry-run")
+
+    monkeypatch.setattr("subprocess.run", mock_run)
+
+    # interactive=True and yes=False: a real run would hit the input() confirmation
+    # gate; dry-run must skip it entirely (input() is unmocked, so hitting it here
+    # would raise OSError under pytest's captured stdin).
+    result = execute_bundle(tmp_path, agent="claude", interactive=True, yes=False, dry_run=True)
+
+    assert result is None
+
+    prompt_file = tmp_path / "execution-prompt.md"
+    assert prompt_file.exists()
+    assert bundle["task"] in prompt_file.read_text()
+
+    settings_file = tmp_path / "settings.json"
+    assert settings_file.exists()
+
+    captured = capsys.readouterr()
+    assert "argv: claude" in captured.out
+    assert "--allowedTools" in captured.out
+    assert "mcp__postgres-mcp__*" in captured.out
+    assert str(settings_file) in captured.out
+    assert str(prompt_file) in captured.out
+
+
+def test_execute_bundle_dry_run_headless_skips_yes_requirement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Headless --dry-run needs no --yes, since nothing unattended is launched."""
+    bundle_file = tmp_path / "bundle.json"
+    bundle_file.write_text(json.dumps(valid_bundle()))
+
+    def mock_run(*args, **kwargs):
+        raise AssertionError("subprocess.run must not be called during --dry-run")
+
+    monkeypatch.setattr("subprocess.run", mock_run)
+
+    result = execute_bundle(tmp_path, agent="claude", interactive=False, yes=False, dry_run=True)
+
+    assert result is None
+    captured = capsys.readouterr()
+    assert "argv: claude -p --output-format json" in captured.out
+
+
+def test_execute_bundle_dry_run_opencode_interactive_shows_dashdash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Interactive opencode --dry-run's argv includes the `--` separator execute_opencode
+    actually appends before the prompt (`interactive_cmd = list(cmd) + ["--", prompt]`),
+    so the printed argv doesn't understate what would be passed to the CLI."""
+    bundle_file = tmp_path / "bundle.json"
+    bundle_file.write_text(json.dumps(valid_bundle()))
+
+    def mock_run(*args, **kwargs):
+        raise AssertionError("subprocess.run must not be called during --dry-run")
+
+    monkeypatch.setattr("subprocess.run", mock_run)
+
+    result = execute_bundle(tmp_path, agent="opencode", interactive=True, yes=True, dry_run=True)
+
+    assert result is None
+    opencode_file = tmp_path / "opencode.json"
+    assert opencode_file.exists()
+    assert (tmp_path / "execution-prompt.md").exists()
+
+    captured = capsys.readouterr()
+    assert "argv: opencode run --" in captured.out
+    assert str(opencode_file) in captured.out
+
+
+def test_execute_bundle_dry_run_opencode_headless_no_dashdash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """Headless opencode --dry-run's argv has no `--` (the real headless path pipes stdin, no `--`)."""
+    bundle_file = tmp_path / "bundle.json"
+    bundle_file.write_text(json.dumps(valid_bundle()))
+
+    def mock_run(*args, **kwargs):
+        raise AssertionError("subprocess.run must not be called during --dry-run")
+
+    monkeypatch.setattr("subprocess.run", mock_run)
+
+    result = execute_bundle(tmp_path, agent="opencode", interactive=False, yes=True, dry_run=True)
+
+    assert result is None
+    captured = capsys.readouterr()
+    argv_line = next(line for line in captured.out.splitlines() if line.strip().startswith("argv:"))
+    assert argv_line.strip() == "argv: opencode run --dangerously-skip-permissions --format json"
+
+
 def test_build_execute_env_scrubs_secrets(monkeypatch: pytest.MonkeyPatch):
     """Default env passed to execute drops secrets and keeps allowlist."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")

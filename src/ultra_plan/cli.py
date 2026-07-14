@@ -86,6 +86,15 @@ def _build_parser() -> argparse.ArgumentParser:
              "their current GitHub ref, with no integrity check. By default "
              "unpinned skills are refused.",
     )
+    exe.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Materialize agent config, fetch skills, and assemble the "
+             "execution prompt exactly as a real run, then print the exact "
+             "agent argv and the files written (including "
+             "execution-prompt.md) without prompting for confirmation or "
+             "launching the agent.",
+    )
 
     fs = sub.add_parser(
         "fetch-skills",
@@ -197,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.timeout,
                 fetch_skills=not args.no_fetch_skills,
                 allow_unpinned=args.allow_unpinned,
+                dry_run=args.dry_run,
             )
             return 0
 

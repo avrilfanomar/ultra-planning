@@ -89,7 +89,10 @@ when any remain unpinned — useful for gating scripts.
 directory, builds an execution prompt from the plan, prompt recommendations,
 expected outcome, and original task, and launches the configured agent. By
 default execute is interactive; `--headless` runs non-interactively with
-JSON output.
+JSON output. `--dry-run` performs every step up to the launch — config
+materialization, skill fetch, prompt assembly — writes the prompt to
+`execution-prompt.md`, prints the exact agent argv and the files written, and
+exits 0 without prompting for confirmation or starting the agent.
 
 For the full flag list run `ultra-plan <command> --help`.
 
@@ -131,7 +134,10 @@ approved:
     ultra-plan execute ./ultra-plan/calc
 
 By default this is interactive; add `--headless` for a non-interactive run with
-JSON output.
+JSON output. Add `--dry-run` to see exactly what would run — materialized
+config, assembled prompt, and agent argv — without launching anything:
+
+    ultra-plan execute ./ultra-plan/calc --dry-run
 
 ## SECURITY
 

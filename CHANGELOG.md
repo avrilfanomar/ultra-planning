@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- `--dry-run` flag on `execute`: performs config materialization, skill fetch
+  (unless `--no-fetch-skills`), and prompt assembly exactly as a real run,
+  writes the assembled prompt to `execution-prompt.md` in the bundle
+  directory, and prints the exact agent argv and the list of files written —
+  without prompting for confirmation, requiring `--yes`, or launching the
+  agent subprocess. Makes the final bundle-to-agent translation (the
+  `settings.json`/`mcp-servers.json`/`opencode.json` materialization, the
+  `--allowedTools` list, the assembled prompt, the exact argv) auditable
+  without actually running an agent.
 - New `pin-skills <dir>` command: pins every enabled GitHub skill in an existing `bundle.json` that isn't already pinned to an immutable commit SHA + per-file SHA-256, and writes the bundle back in place. Repairs an unpinned bundle (`run`'s pinning step failed offline or rate-limited, or the bundle was hand-authored) without re-planning and without needing `--allow-unpinned` at `execute` time. Already-pinned skills are left untouched (idempotent); exits 0 when every enabled skill ends up pinned, 1 (naming the skills in a warning) when any remain unpinned, so scripts can gate on it.
 - Opt-in `live` pytest marker and `tests/test_live_smoke.py`: two small tests that shell out to the real `claude` CLI (a planning round-trip through `agents.claude.run` + schema validation, and an `execute --headless` round-trip against a stripped-down copy of `examples/sample-bundle`) to catch drift between ultra-plan's assumptions and the actual CLI — the exact bug class that shipped the 0.3.3 `mcpServers`-in-`settings.json` regression, since every other test mocks the agent subprocess. Skipped by default (requires `ULTRA_PLAN_LIVE=1` and `claude` on PATH); scheduled weekly via `.github/workflows/live-smoke.yml` (also `workflow_dispatch`-able), which skips cleanly on forks without an `ANTHROPIC_API_KEY` secret.
 

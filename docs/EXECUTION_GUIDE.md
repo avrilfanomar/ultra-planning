@@ -5,7 +5,7 @@ How `ultra-plan execute` turns a bundle into a running task. For the planning ph
 ## Usage
 
 ```bash
-ultra-plan execute <bundle-dir> [--agent claude|opencode] [--headless] [--cwd <path>]
+ultra-plan execute <bundle-dir> [--agent claude|opencode] [--headless] [--cwd <path>] [--dry-run]
 ```
 
 The bundle must already exist (created by `ultra-plan run`). `<bundle-dir>` is the directory containing `bundle.json`.
@@ -51,6 +51,33 @@ ultra-plan execute ./ultra-plan/my-task --headless > result.json
 
 Translates to `claude --print --output-format json ...` or `opencode run --dangerously-skip-permissions --format json ...`. If the agent expects user input that never comes, the run will hang — make sure the plan and expected outcome leave nothing ambiguous, and validate interactively first.
 
+## Dry run
+
+`--dry-run` performs steps 1–4 above exactly as a real run — config
+materialization, skill fetch (unless `--no-fetch-skills`), prompt assembly —
+then writes the assembled prompt to `execution-prompt.md` in the bundle
+directory, prints the exact agent argv and the list of files written, and
+exits 0. It skips the confirmation prompt (interactive) and the `--yes`
+requirement (headless), and step 5 — launching the subprocess — never
+happens. Use it to audit the last gate between review and a running agent, or
+to debug a materialized `settings.json`/`mcp-servers.json` without waiting on
+a live agent run.
+
+```bash
+$ ultra-plan execute ./ultra-plan/calc --dry-run --no-fetch-skills
+[ultra-plan] Dry run: execute would launch:
+  agent: claude
+  cwd: /home/you/project/ultra-plan/calc
+  argv: claude --allowedTools mcp__postgres-mcp__* --settings /home/you/project/ultra-plan/calc/settings.json --mcp-config /home/you/project/ultra-plan/calc/mcp-servers.json --strict-mcp-config
+  + prompt appended as a positional argument (written to /home/you/project/ultra-plan/calc/execution-prompt.md)
+  files written (3):
+    /home/you/project/ultra-plan/calc/settings.json
+    /home/you/project/ultra-plan/calc/mcp-servers.json
+    /home/you/project/ultra-plan/calc/execution-prompt.md
+```
+
+With `--headless --dry-run`, the printed argv includes `-p --output-format json` and the note switches to "prompt piped via stdin" — matching exactly what a real headless run would do.
+
 ## Example: Claude config materialization
 
 Bundle input:
@@ -86,6 +113,9 @@ Generated `mcp-servers.json` (separate file, passed via `--mcp-config`):
 Launched as:
 `claude … --settings <dir>/settings.json --mcp-config <dir>/mcp-servers.json --strict-mcp-config --allowedTools mcp__postgres-mcp__*`.
 
+`ultra-plan execute <dir> --dry-run` against this same bundle prints that
+exact argv (see *Dry run* above) instead of launching it.
+
 ## Iterating on a bundle
 
 The bundle is the source of truth — edit `bundle.json` and re-run `execute`. The materialized config is regenerated each time.
@@ -107,7 +137,7 @@ ultra-plan execute ./ultra-plan/my-task
 jq '.permissions, .tools' ./ultra-plan/my-task/bundle.json
 cat ./ultra-plan/my-task/settings.json
 ```
-Then edit `bundle.json` and re-execute.
+Or just run `execute --dry-run` first and read the printed `--allowedTools` list and `settings.json` path. Then edit `bundle.json` and re-execute.
 
 **MCP server fails to start** — test the command directly (e.g. `npx -y @modelcontextprotocol/server-filesystem /tmp`) to surface the real error. Ensure Node.js is installed for `npx`-based servers.
 

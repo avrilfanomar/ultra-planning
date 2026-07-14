@@ -129,6 +129,38 @@ def _materialize_agent_config(bundle: dict, bundle_dir: Path, agent: str) -> Pat
     return None
 
 
+def _build_claude_argv(tool_list: list[str], bundle_dir: Path | None, interactive: bool) -> list[str]:
+    """Build the claude CLI argv (excluding the prompt itself).
+
+    Shared by ``execute_claude`` (which appends/pipes the prompt) and the
+    ``--dry-run`` path (which never launches a subprocess), so the printed
+    argv can never drift from what actually runs.
+    """
+    cmd = ["claude"]
+    if not interactive:
+        cmd.append("-p")
+        cmd.extend(["--output-format", "json"])
+    if tool_list:
+        cmd.extend(["--allowedTools", ",".join(tool_list)])
+    if bundle_dir is not None:
+        settings_file = bundle_dir / "settings.json"
+        if settings_file.exists():
+            cmd.extend(["--settings", str(settings_file)])
+        mcp_file = bundle_dir / "mcp-servers.json"
+        if mcp_file.exists():
+            cmd.extend(["--mcp-config", str(mcp_file), "--strict-mcp-config"])
+    return cmd
+
+
+def _build_opencode_argv(interactive: bool) -> list[str]:
+    """Build the opencode CLI argv (excluding the prompt itself). See ``_build_claude_argv``."""
+    cmd = ["opencode", "run"]
+    if not interactive:
+        cmd.append("--dangerously-skip-permissions")
+        cmd.extend(["--format", "json"])
+    return cmd
+
+
 def _build_execute_env(pass_env: list[str] | None) -> dict[str, str]:
     """Build a scrubbed environment for execute, plus opt-in passthroughs.
 
@@ -196,30 +228,12 @@ def execute_claude(
     tools = bundle.get("tools", [])
     tool_list = _build_tool_list(tools)
 
-    # Build base command
-    cmd = ["claude"]
-
-    # In headless mode use `-p` (read prompt from stdin); in interactive mode we
-    # keep positional argv because piping stdin would steal the user's TTY.
-    if not interactive:
-        cmd.append("-p")
-        cmd.extend(["--output-format", "json"])
-
-    # Add allowed tools if any
-    if tool_list:
-        cmd.extend(["--allowedTools", ",".join(tool_list)])
-
-    # Use materialized settings.json (permissions) from bundle_dir if available.
-    if bundle_dir is not None:
-        settings_file = bundle_dir / "settings.json"
-        if settings_file.exists():
-            cmd.extend(["--settings", str(settings_file)])
-        # MCP servers are loaded via --mcp-config (Claude does not read them from
-        # settings.json). --strict-mcp-config makes the reviewed bundle the only
-        # MCP source, ignoring the user's ambient ~/.claude.json/.mcp.json.
-        mcp_file = bundle_dir / "mcp-servers.json"
-        if mcp_file.exists():
-            cmd.extend(["--mcp-config", str(mcp_file), "--strict-mcp-config"])
+    # Build base command. In headless mode use `-p` (read prompt from stdin);
+    # in interactive mode we keep positional argv because piping stdin would
+    # steal the user's TTY. Uses materialized settings.json/mcp-servers.json
+    # from bundle_dir if available. --strict-mcp-config makes the reviewed
+    # bundle the only MCP source, ignoring the user's ambient ~/.claude.json/.mcp.json.
+    cmd = _build_claude_argv(tool_list, bundle_dir, interactive)
 
     # Prepare environment (scrubbed + opt-in passthrough)
     env = _build_execute_env(pass_env)
@@ -297,11 +311,7 @@ def execute_opencode(
     # Build the execution prompt
     prompt = _build_execution_prompt(bundle, bundle_dir)
 
-    cmd = ["opencode", "run"]
-
-    if not interactive:
-        cmd.append("--dangerously-skip-permissions")
-        cmd.extend(["--format", "json"])
+    cmd = _build_opencode_argv(interactive)
 
     # Determine effective cwd and ensure opencode.json is discoverable.
     # When no explicit cwd is given, run from bundle_dir so opencode picks up
@@ -397,6 +407,50 @@ def _confirmation_summary(bundle: dict, *, agent: str, cwd: Path | None) -> str:
     return "\n".join(lines)
 
 
+def _dry_run_report(bundle: dict, bundle_dir: Path, *, agent: str, interactive: bool, cwd: Path) -> None:
+    """Write the execution prompt and print what `execute` would launch, without launching it.
+
+    Called after config materialization and skill fetch have already run
+    (mirroring the real path exactly up to the point of subprocess launch),
+    so the argv printed here can never drift from what a non-dry-run
+    invocation would actually pass to the agent CLI.
+    """
+    prompt = _build_execution_prompt(bundle, bundle_dir)
+    prompt_path = bundle_dir / "execution-prompt.md"
+    atomic_write_text(prompt_path, prompt)
+
+    tool_list = _build_tool_list(bundle.get("tools", []))
+    if agent == "claude":
+        cmd = _build_claude_argv(tool_list, bundle_dir, interactive)
+        config_candidates = [bundle_dir / "settings.json", bundle_dir / "mcp-servers.json"]
+        prompt_note = "prompt appended as a positional argument" if interactive else "prompt piped via stdin"
+    elif agent == "opencode":
+        cmd = _build_opencode_argv(interactive)
+        config_candidates = [bundle_dir / "opencode.json"]
+        if interactive:
+            # execute_opencode's interactive path appends `-- <prompt>` (the
+            # `--` keeps the prompt from being parsed as a flag); mirror that
+            # here so the printed argv matches exactly what would launch.
+            cmd = cmd + ["--"]
+            prompt_note = "prompt appended after the `--` separator above"
+        else:
+            prompt_note = "prompt piped via stdin"
+    else:
+        raise ValueError(f"Unknown agent: {agent}")
+
+    written = [p for p in (*config_candidates, prompt_path) if p.exists()]
+
+    print("[ultra-plan] Dry run: execute would launch:")
+    print(f"  agent: {agent}")
+    print(f"  cwd: {cwd}")
+    print(f"  argv: {' '.join(cmd)}")
+    print(f"  + {prompt_note} (written to {prompt_path})")
+    print(f"  files written ({len(written)}):")
+    for p in written:
+        print(f"    {p}")
+    log.info("dry run complete; %d file(s) written, no subprocess launched", len(written))
+
+
 def execute_bundle(
     bundle_dir: Path,
     *,
@@ -408,7 +462,8 @@ def execute_bundle(
     timeout: int | None = None,
     fetch_skills: bool = True,
     allow_unpinned: bool = False,
-) -> subprocess.CompletedProcess:
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
     """Execute a bundle using the specified agent.
 
     Args:
@@ -419,7 +474,7 @@ def execute_bundle(
         pass_env: Optional list of environment variable names to pass through
             to the executing agent in addition to the scrubbed default set.
         yes: If True, skip the interactive confirmation prompt. Required in
-            headless mode.
+            headless mode. Ignored when ``dry_run`` is True.
         fetch_skills: If True (default), download enabled skills' bodies into
             ``bundle_dir/skills/`` so they can be inlined into the prompt. This
             runs after the confirmation gate (post-review) and is best-effort:
@@ -427,9 +482,14 @@ def execute_bundle(
         allow_unpinned: If True, fetch skills that were never pinned (no
             ``commit_sha``) by resolving their current ref, with no integrity
             check. Default False refuses unpinned skills.
+        dry_run: If True, perform config materialization, skill fetch, and
+            prompt assembly exactly as a real run, then write the assembled
+            prompt to ``execution-prompt.md`` and print the exact agent argv
+            and the files written, without prompting for confirmation or
+            launching the agent subprocess. Returns None.
 
     Returns:
-        The completed subprocess result.
+        The completed subprocess result, or None when ``dry_run`` is True.
     """
     bundle_file = bundle_dir / "bundle.json"
     if not bundle_file.exists():
@@ -444,23 +504,24 @@ def execute_bundle(
     if cwd is None:
         cwd = bundle_dir
 
-    # Headless runs must be explicitly approved up-front.
-    if not interactive and not yes:
-        raise RuntimeError(
-            "headless execute requires --yes to confirm; refusing to launch "
-            "an agent unattended without explicit approval"
-        )
+    if not dry_run:
+        # Headless runs must be explicitly approved up-front.
+        if not interactive and not yes:
+            raise RuntimeError(
+                "headless execute requires --yes to confirm; refusing to launch "
+                "an agent unattended without explicit approval"
+            )
 
-    # Interactive confirmation gate.
-    if interactive and not yes:
-        print(_confirmation_summary(bundle, agent=agent, cwd=cwd))
-        try:
-            answer = input("Proceed? [y/N] ").strip()
-        except EOFError:
-            answer = ""
-        if answer not in {"y", "Y"}:
-            print("[ultra-plan] Aborted by user.", file=sys.stderr)
-            raise RuntimeError("execute aborted by user")
+        # Interactive confirmation gate.
+        if interactive and not yes:
+            print(_confirmation_summary(bundle, agent=agent, cwd=cwd))
+            try:
+                answer = input("Proceed? [y/N] ").strip()
+            except EOFError:
+                answer = ""
+            if answer not in {"y", "Y"}:
+                print("[ultra-plan] Aborted by user.", file=sys.stderr)
+                raise RuntimeError("execute aborted by user")
 
     # Populate skills/<name>/ from each enabled skill's source_url so the bodies
     # can be inlined into the prompt. Post-review and best-effort: never block
@@ -477,6 +538,10 @@ def execute_bundle(
                 )
         except Exception as e:  # noqa: BLE001 - never let a fetch failure block execute
             log.warning("skill fetch step failed (%s); continuing without inlined skills", e)
+
+    if dry_run:
+        _dry_run_report(bundle, bundle_dir, agent=agent, interactive=interactive, cwd=cwd)
+        return None
 
     if agent == "claude":
         return execute_claude(

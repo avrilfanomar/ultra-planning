@@ -74,6 +74,32 @@ def test_execute_with_opencode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert (bundle_dir / "opencode.json").exists()
 
 
+def test_execute_dry_run_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+    """--dry-run writes config + execution-prompt.md, prints argv, launches nothing, exits 0."""
+    bundle_dir = tmp_path / "test-bundle"
+    bundle_dir.mkdir()
+    bundle = valid_bundle()
+    (bundle_dir / "bundle.json").write_text(json.dumps(bundle, indent=2))
+
+    mock_run = MagicMock()
+    monkeypatch.setattr("subprocess.run", mock_run)
+
+    result = main(["execute", str(bundle_dir), "--agent", "claude", "--dry-run"])
+
+    assert result == 0
+    assert not mock_run.called
+
+    assert (bundle_dir / "settings.json").exists()
+    prompt_file = bundle_dir / "execution-prompt.md"
+    assert prompt_file.exists()
+    assert bundle["task"] in prompt_file.read_text()
+
+    captured = capsys.readouterr()
+    assert "argv: claude" in captured.out
+    assert "--allowedTools" in captured.out
+    assert "mcp__postgres-mcp__*" in captured.out
+
+
 def test_execute_missing_bundle(tmp_path: Path, capsys):
     """Execute command exits 2 with a clean error when bundle.json is missing."""
     empty_dir = tmp_path / "empty"
