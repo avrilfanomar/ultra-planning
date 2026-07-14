@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -17,6 +18,21 @@ from .._logging import get_logger
 from ._ratelimit import TokenBucket
 
 log = get_logger(__name__)
+
+# A re-plan callback takes reviewer feedback and returns the revised bundle
+# (already validated, pinned, and written to bundle.json by the caller). It
+# raises ReplanValidationError when the revised bundle fails schema validation
+# so the server can map that to HTTP 400; any other exception is treated as an
+# agent/network failure (HTTP 500).
+ReplanCallback = Callable[[str], dict]
+
+
+class ReplanValidationError(Exception):
+    """Revised bundle from a re-plan failed schema validation.
+
+    Carries an already-formatted, human-friendly message; the review server
+    maps it to HTTP 400 (the same friendly-error path as PUT /bundle).
+    """
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -88,6 +104,9 @@ class _Handler(BaseHTTPRequestHandler):
     token: str = ""
     ratelimiter: TokenBucket | None = None
     all_servers: list[ThreadingHTTPServer] = []
+    # Optional re-plan callback. When None, POST /replan responds 404 so the
+    # server stays usable standalone (e.g. tests, `review` without an agent).
+    replan: ReplanCallback | None = None
 
     def log_message(self, format: str, *args: object) -> None:  # silence
         return
@@ -207,8 +226,48 @@ class _Handler(BaseHTTPRequestHandler):
         _atomic_write_text(self.out_dir / "bundle.json", json.dumps(bundle, indent=2))
         self._send(200, b'{"ok":true}')
 
+    def _handle_replan(self) -> None:
+        # `replan` is a plain function stored as a class attribute; reading it
+        # off the instance would bind `self` as its first argument. Pull it off
+        # the class so it's called with just the feedback.
+        replan = type(self).replan
+        # No callback wired -> the endpoint doesn't exist for this server.
+        if replan is None:
+            return self._send(404, b'{"error":"not found"}')
+        # Same guards, in the same order, as PUT /bundle.
+        if not self._check_origin():
+            return self._send(403, json.dumps({"error": "forbidden origin"}).encode())
+        if not self._check_token():
+            return self._send(403, json.dumps({"error": "forbidden token"}).encode())
+        if not self._check_rate_limit():
+            return self._send(429, json.dumps({"error": "rate limit exceeded"}).encode())
+        body = self._read_body()
+        if body is None:
+            return self._send(413, json.dumps({"error": "request body too large"}).encode())
+        try:
+            payload = json.loads(body or b"{}")
+        except json.JSONDecodeError as e:
+            return self._send(400, json.dumps({"error": str(e)}).encode())
+        feedback = payload.get("feedback") if isinstance(payload, dict) else None
+        if not isinstance(feedback, str) or not feedback.strip():
+            return self._send(400, json.dumps({"error": "feedback is required"}).encode())
+        try:
+            revised = replan(feedback)
+        except ReplanValidationError as e:
+            # Revised bundle failed validation -> friendly 400, same as PUT.
+            return self._send(400, json.dumps({"error": str(e)}).encode())
+        except Exception as e:
+            # Agent/network failure -> 500 with a JSON body so the UI can
+            # surface it in the status area rather than showing a blank page.
+            log.warning("re-plan failed: %s", e)
+            return self._send(500, json.dumps({"error": str(e)}).encode())
+        return self._send(200, json.dumps(revised).encode())
+
     def do_POST(self) -> None:
-        if urlsplit(self.path).path != "/confirm":
+        route = urlsplit(self.path).path
+        if route == "/replan":
+            return self._handle_replan()
+        if route != "/confirm":
             return self._send(404, b'{"error":"not found"}')
         if not self._check_origin():
             return self._send(403, json.dumps({"error": "forbidden origin"}).encode())
@@ -361,7 +420,12 @@ def _bind_server(port: int, handler_cls: type[BaseHTTPRequestHandler]) -> list[T
     return servers
 
 
-def serve(out_dir: Path, port: int, open_browser: bool = True) -> None:
+def serve(
+    out_dir: Path,
+    port: int,
+    open_browser: bool = True,
+    replan: ReplanCallback | None = None,
+) -> None:
     out_dir = out_dir.resolve()
     token = secrets.token_urlsafe(32)
     handler = type(
@@ -372,6 +436,7 @@ def serve(out_dir: Path, port: int, open_browser: bool = True) -> None:
             "token": token,
             "ratelimiter": TokenBucket(),
             "all_servers": [],  # Will be populated after binding
+            "replan": replan,
         },
     )
     servers = _bind_server(port, handler)

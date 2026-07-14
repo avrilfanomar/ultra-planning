@@ -27,6 +27,41 @@ task ──▶ render prompt ──▶ headless agent ──▶ raw bundle ─�
 4. `validate.py` checks the bundle against the schema; `review/server.py` writes `bundle.json` and serves the static review UI at `http://localhost:7777`.
 5. On confirm, derived `.md`/`.json` files (skills, tools, permissions, plan, expected-outcome, prompt-recommendations) are written as views of the bundle.
 
+#### Review server endpoints
+
+`review/server.py` is a `BoundedThreadingHTTPServer` bound to loopback only,
+serving the static UI and a small JSON API. All mutating endpoints share the
+same guards: same-origin (CSRF) check, per-run CSRF token (`X-Ultra-Plan-Token`
+header or `?token=`), per-IP token-bucket rate limit, and a 10 MiB request-body
+cap.
+
+| Method + path | Purpose |
+| --- | --- |
+| `GET /`, `/app.js`, `/style.css` | Static review UI (token injected into `index.html`). |
+| `GET /bundle` | Current `bundle.json`. |
+| `PUT /bundle` | Validate and save a draft bundle (server keeps running). |
+| `POST /replan` | Re-plan from `{"feedback": "..."}` (see below). |
+| `POST /confirm` | Persist derived artifacts and shut the server down. |
+
+`POST /replan` closes the plan → review → confirm loop back on itself: a
+reviewer rejects the bundle with feedback and gets a revised one without leaving
+the UI. `serve()` takes an optional `replan` callback; when it is absent (e.g.
+`review` without `--agent`) the endpoint returns 404 so the server stays usable
+standalone. `run_plan` (and `review --agent`) supply a callback from
+`orchestrator.make_replan_callback()` that, on each call, re-reads the current
+`bundle.json`, renders a revision prompt (`prompts/system.md` constraints +
+original task + current bundle JSON + reviewer feedback), and re-invokes the
+**same hardened preflight agent** as `run` (`AGENTS[agent]`,
+`DEFAULT_ALLOWED_TOOLS` — identical env scrubbing, denied tools, and fresh temp
+working directory). The revised bundle is validated (`validate_bundle_friendly`),
+re-pinned (`pin_skills`, best-effort), atomically written back to `bundle.json`,
+and returned in the response body. A validation failure is raised as
+`ReplanValidationError`, which the server maps to HTTP 400 with the friendly
+error message (the same path as `PUT /bundle`); an agent/network failure becomes
+HTTP 500 with a JSON body, so the UI always surfaces it in the status line
+rather than blanking. Because the server is threaded, the UI stays responsive
+during the multi-minute agent run.
+
 ### Phase 2: execution (`execute`)
 
 ```

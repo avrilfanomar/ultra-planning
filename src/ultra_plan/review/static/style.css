@@ -118,6 +118,69 @@ button.primary:hover {
 #status.ok { color: var(--success); }
 #status.err { color: var(--danger); }
 
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button:disabled:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+/* Request-changes / re-plan panel */
+.replan {
+  margin-top: 10px;
+  max-width: 980px;
+}
+
+.replan > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary);
+  user-select: none;
+}
+
+.replan > summary::-webkit-details-marker { display: none; }
+
+.replan > summary::before {
+  content: "▸";
+  font-size: 10px;
+  color: var(--text-faint);
+  transition: transform 0.15s ease;
+}
+
+.replan[open] > summary::before { transform: rotate(90deg); }
+
+.replan-body {
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.replan-body textarea {
+  min-height: 60px;
+}
+
+.replan-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.replan-hint {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
 main {
   padding: 20px 24px 48px;
   width: 100%;

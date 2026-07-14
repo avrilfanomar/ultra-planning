@@ -19,6 +19,17 @@
       <button id="confirm" class="primary">Confirm</button>
       <span id="status"></span>
     </div>
+    <details id="replan-panel" class="replan">
+      <summary>Request changes</summary>
+      <div class="replan-body">
+        <textarea id="feedback" rows="3"
+          placeholder="Describe what's wrong or what to change. The planning agent re-runs and produces a revised bundle in place — your current edits are saved first, then handed to the agent."></textarea>
+        <div class="replan-actions">
+          <button id="replan-submit" type="button">Send feedback &amp; re-plan</button>
+          <span class="replan-hint">Re-planning runs the agent and can take a few minutes.</span>
+        </div>
+      </div>
+    </details>
   </header>
   <main>
     <div class="grid grid-row-1">

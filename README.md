@@ -69,7 +69,11 @@ for live runs.
 bundle against JSON schemas, starts a local review server, and opens a
 browser. On confirm the final bundle is persisted to `--out`.
 
-`review` re-opens the review UI for an existing bundle directory.
+`review` re-opens the review UI for an existing bundle directory. Pass
+`--agent claude` (or `--agent opencode`) to enable the review UI's **Request
+changes** button, which re-plans the bundle from your feedback in place (see
+*Review and re-plan* below); omit it to review without re-planning (no agent
+needed on `$PATH`).
 
 `fetch-skills` downloads enabled skills' bodies from their GitHub `source_url`
 into `<dir>/skills/<name>/` so they can be inlined at execute time. `execute`
@@ -121,6 +125,17 @@ Each panel is editable: rewrite the expected outcome, plan, prompt
 recommendations, or permission patch in place, and toggle individual skills and
 tools on or off. Nothing is written and nothing is installed until you click
 **Confirm**.
+
+**Re-plan (optional).** If the plan is wrong in ways that go beyond hand-edits,
+expand **Request changes**, describe what to change, and submit. Your current
+edits are saved first, then the original task, the current bundle, and your
+feedback are handed to the same hardened planning agent (identical preflight to
+`run` — scrubbed environment, denied tools, fresh temp working directory). The
+revised bundle is validated, re-pinned, written to `bundle.json`, and rendered
+in place without restarting the CLI; the agent runs for a few minutes, so the
+button and inputs disable while it works. Re-planning is available when the UI
+was started with an agent — always after `run`, or after `review <dir> --agent
+<claude|opencode>`. Agent or validation failures surface in the status line.
 
 **3. Confirm.** Confirming persists the reviewed decisions next to the bundle:
 `expected-outcome.md`, `plan.md`, `prompt-recommendations.md`, and

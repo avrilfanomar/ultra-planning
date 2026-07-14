@@ -36,6 +36,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     rev = sub.add_parser("review", help="Re-open the review UI for an existing bundle.")
     rev.add_argument("dir", help="Bundle directory.")
+    rev.add_argument(
+        "--agent",
+        choices=["claude", "opencode"],
+        default=None,
+        help="Enable the 'Request changes' re-plan button, running this agent "
+             "under the same hardened preflight as 'run'. Omit to review "
+             "without re-planning (no agent needed on PATH).",
+    )
     rev.add_argument("--port", type=int, default=7777)
     rev.add_argument("--no-browser", action="store_true")
 
@@ -150,7 +158,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "review":
-            review_existing(Path(args.dir).resolve(), port=args.port, open_browser=not args.no_browser)
+            review_existing(
+                Path(args.dir).resolve(),
+                port=args.port,
+                open_browser=not args.no_browser,
+                agent=args.agent,
+            )
             return 0
 
         if args.command == "fetch-skills":

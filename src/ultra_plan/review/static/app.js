@@ -159,6 +159,22 @@ function setStatus(msg, err) {
   el.className = err ? "err" : "ok";
 }
 
+// Slightly above the agent's *default* 1800s subprocess timeout, so the
+// server's own timeout produces the error rather than a premature client-side
+// abort. If the server timeout is raised past this (ULTRA_PLAN_TIMEOUT), a
+// long re-plan can abort here while still succeeding server-side — a page
+// reload would then show the revised bundle.
+const REPLAN_TIMEOUT_MS = 1830 * 1000;
+
+function setBusy(busy) {
+  ["confirm", "save-draft", "replan-submit", "expand-all", "collapse-all"].forEach((id) => {
+    const el = $(id);
+    if (el) el.disabled = busy;
+  });
+  const fb = $("feedback");
+  if (fb) fb.disabled = busy;
+}
+
 $("confirm").onclick = async () => {
   let b;
   try {
@@ -204,6 +220,62 @@ $("save-draft").onclick = async () => {
     }
   } catch (e) {
     setStatus("save failed: could not reach the review server: " + e.message, true);
+  }
+};
+
+$("replan-submit").onclick = async () => {
+  const feedback = $("feedback").value.trim();
+  if (!feedback) {
+    setStatus("enter feedback describing the changes you want", true);
+    return;
+  }
+  // Persist any in-progress edits first so the re-plan sees them, not a stale
+  // bundle.json. collect() surfaces its own error (e.g. invalid permissions).
+  let b;
+  try {
+    b = collect();
+  } catch {
+    return;
+  }
+  setBusy(true);
+  setStatus("re-planning — the agent may take a few minutes…", false);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REPLAN_TIMEOUT_MS);
+  const headers = { "X-Ultra-Plan-Token": getToken(), "Content-Type": "application/json" };
+  try {
+    const save = await fetch("/bundle", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(b),
+      signal: controller.signal,
+    });
+    if (!save.ok) {
+      setStatus("re-plan aborted — could not save current edits: " + (await serverError(save)), true);
+      return;
+    }
+    const r = await fetch("/replan", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ feedback }),
+      signal: controller.signal,
+    });
+    if (r.ok) {
+      bundle = await r.json();
+      render();
+      $("feedback").value = "";
+      setStatus("bundle revised from your feedback — review and confirm", false);
+    } else {
+      setStatus("re-plan failed: " + (await serverError(r)), true);
+    }
+  } catch (e) {
+    if (e.name === "AbortError") {
+      setStatus("re-plan timed out — try again or narrow the feedback", true);
+    } else {
+      setStatus("re-plan failed: could not reach the review server: " + e.message, true);
+    }
+  } finally {
+    clearTimeout(timer);
+    setBusy(false);
   }
 };
 

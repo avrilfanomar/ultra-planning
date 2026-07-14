@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- Re-plan with feedback from the review UI: a new **Request changes** panel
+  submits reviewer feedback to a guarded `POST /replan` endpoint that re-runs
+  the same hardened preflight planning agent as `run` (original task + current
+  bundle + feedback, under `prompts/system.md` constraints), validates and
+  re-pins the revised bundle, writes it back to `bundle.json`, and re-renders
+  the UI in place — turning the one-shot plan → review → confirm pipeline into
+  an iteration loop without leaving the browser or re-running `run`. The
+  endpoint reuses the existing origin/token/rate-limit/body-size guards;
+  validation failures return a friendly 400, agent/network failures a 500, both
+  surfaced in the status line. Enabled automatically after `run`; enable it for
+  `review <dir>` with the new `--agent claude|opencode` flag (omit to review
+  without re-planning, no agent needed on `$PATH`).
 - `--dry-run` flag on `execute`: performs config materialization, skill fetch
   (unless `--no-fetch-skills`), and prompt assembly exactly as a real run,
   writes the assembled prompt to `execution-prompt.md` in the bundle

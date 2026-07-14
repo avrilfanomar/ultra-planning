@@ -15,11 +15,22 @@ from ultra_plan.review import server as srv
 from ultra_plan.review._ratelimit import TokenBucket
 
 
-def _start_server(out_dir: Path, *, ratelimiter: TokenBucket | None = None):
+def _start_server(
+    out_dir: Path,
+    *,
+    ratelimiter: TokenBucket | None = None,
+    token: str = "",
+    replan=None,
+):
     handler = type(
         "T",
         (srv._Handler,),
-        {"out_dir": out_dir, "token": "", "ratelimiter": ratelimiter},
+        {
+            "out_dir": out_dir,
+            "token": token,
+            "ratelimiter": ratelimiter,
+            "replan": replan,
+        },
     )
     s = srv.BoundedThreadingHTTPServer(("127.0.0.1", 0), handler)
     t = threading.Thread(target=s.serve_forever, daemon=True)
@@ -42,6 +53,36 @@ def _http_put(host: str, port: int, path: str, body: bytes):
             return resp.status, resp.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
+
+
+def _http_post(host: str, port: int, path: str, body: bytes, headers: dict | None = None):
+    req = urllib.request.Request(
+        f"http://{host}:{port}{path}", data=body, method="POST", headers=headers or {}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def _raw_status(host: str, port: int, method: str, path: str, headers: dict, body: bytes = b""):
+    """Send a hand-built request (so Content-Length can be spoofed) and return status."""
+    conn = socket.create_connection((host, port), timeout=2)
+    try:
+        req = f"{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\n"
+        for k, v in headers.items():
+            req += f"{k}: {v}\r\n"
+        req += "\r\n"
+        conn.sendall(req.encode() + body)
+        data = conn.recv(4096)
+    finally:
+        conn.close()
+    return int(data.split(b" ", 2)[1])
+
+
+def _trivial_replan(feedback: str) -> dict:
+    return {"revised": True, "feedback": feedback}
 
 
 def test_server_binds_to_loopback_only(tmp_path: Path) -> None:
@@ -163,5 +204,110 @@ def test_bounded_server_returns_503_when_saturated(tmp_path: Path) -> None:
         assert results.get("slow") == 200
     finally:
         release.set()
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_404_when_no_callback(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    s, _ = _start_server(tmp_path)  # replan=None
+    try:
+        host, port = s.server_address
+        code, _ = _http_post(host, port, "/replan", b'{"feedback":"x"}')
+        assert code == 404
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_rejects_foreign_origin(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    s, _ = _start_server(tmp_path, replan=_trivial_replan)
+    try:
+        host, port = s.server_address
+        code, _ = _http_post(
+            host, port, "/replan", b'{"feedback":"x"}', {"Origin": "http://evil.example"}
+        )
+        assert code == 403
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_requires_token(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    s, _ = _start_server(tmp_path, token="s3cret", replan=_trivial_replan)
+    try:
+        host, port = s.server_address
+        # No token header -> 403.
+        code, _ = _http_post(host, port, "/replan", b'{"feedback":"x"}')
+        assert code == 403
+        # Correct token -> reaches the callback and succeeds.
+        code, _ = _http_post(
+            host, port, "/replan", b'{"feedback":"x"}', {"X-Ultra-Plan-Token": "s3cret"}
+        )
+        assert code == 200
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_rate_limited(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    bucket = TokenBucket(capacity=3, refill_per_sec=0.0001)
+    s, _ = _start_server(tmp_path, ratelimiter=bucket, replan=_trivial_replan)
+    try:
+        host, port = s.server_address
+        codes = []
+        for _ in range(6):
+            code, _ = _http_post(host, port, "/replan", b'{"feedback":"x"}')
+            codes.append(code)
+        assert codes.count(429) >= 2
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_body_too_large(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    s, _ = _start_server(tmp_path, replan=_trivial_replan)
+    try:
+        host, port = s.server_address
+        # Declare an oversized Content-Length without sending the bytes; the
+        # server refuses on the header alone with 413.
+        code = _raw_status(
+            host,
+            port,
+            "POST",
+            "/replan",
+            {"Content-Length": str(srv.MAX_BODY + 1), "Content-Type": "application/json"},
+        )
+        assert code == 413
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_missing_feedback_is_400(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    s, _ = _start_server(tmp_path, replan=_trivial_replan)
+    try:
+        host, port = s.server_address
+        code, body = _http_post(host, port, "/replan", b"{}")
+        assert code == 400
+        assert b"feedback" in body
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_replan_malformed_json_is_400(tmp_path: Path) -> None:
+    (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
+    s, _ = _start_server(tmp_path, replan=_trivial_replan)
+    try:
+        host, port = s.server_address
+        code, _ = _http_post(host, port, "/replan", b"{not json")
+        assert code == 400
+    finally:
         s.shutdown()
         s.server_close()

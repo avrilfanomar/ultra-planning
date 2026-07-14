@@ -21,6 +21,26 @@ def render_prompt(task: str, sources: list[str]) -> str:
     return "\n\n".join(parts)
 
 
+def render_revision_prompt(task: str, current_bundle: dict, feedback: str) -> str:
+    """Render the re-plan prompt: system constraints + current bundle + feedback.
+
+    The revision runs under the same `system.md` constraints as the initial
+    plan (same output format, delimiters, and schema rules); the revision
+    template embeds the original task, the current bundle JSON, and the
+    reviewer's feedback. Placeholders are filled by literal substitution (not
+    `str.format`) so brace-heavy JSON and feedback text pass through untouched.
+    """
+    import json
+
+    template = (PROMPTS_DIR / "revision.md").read_text()
+    filled = (
+        template.replace("{{TASK}}", task)
+        .replace("{{CURRENT_BUNDLE}}", json.dumps(current_bundle, indent=2))
+        .replace("{{FEEDBACK}}", feedback)
+    )
+    return "\n\n".join([(PROMPTS_DIR / "system.md").read_text(), filled])
+
+
 def resolve_sources(sources_flag: str | None, preset: str) -> list[str]:
     if sources_flag:
         items = [s.strip() for s in sources_flag.split(",") if s.strip()]
