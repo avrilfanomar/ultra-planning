@@ -200,7 +200,7 @@ class _Handler(BaseHTTPRequestHandler):
         copy into out_dir so UI assets stay in the package and the token never
         touches disk in the user's --out directory.
         """
-        html = (STATIC_DIR / "index.html").read_text()
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
         html = html.replace(_TOKEN_PLACEHOLDER, self.token)
         self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
 
@@ -287,7 +287,7 @@ class _Handler(BaseHTTPRequestHandler):
             if err is not None:
                 return self._send(400, json.dumps({"error": err}).encode())
             _atomic_write_text(self.out_dir / "bundle.json", json.dumps(bundle, indent=2))
-        bundle = json.loads((self.out_dir / "bundle.json").read_text())
+        bundle = json.loads((self.out_dir / "bundle.json").read_text(encoding="utf-8"))
         write_derived_artifacts(self.out_dir, bundle)
         self._send(200, b'{"ok":true}')
         # Make sure the response is fully flushed before initiating shutdown.

@@ -495,7 +495,7 @@ def execute_bundle(
     if not bundle_file.exists():
         raise FileNotFoundError(f"No bundle.json found at {bundle_dir}")
 
-    bundle = json.loads(bundle_file.read_text())
+    bundle = json.loads(bundle_file.read_text(encoding="utf-8"))
 
     # Materialize agent-specific config files into bundle_dir before launching.
     _materialize_agent_config(bundle, bundle_dir, agent)

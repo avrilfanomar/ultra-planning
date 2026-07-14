@@ -34,6 +34,9 @@ All notable changes to this project are documented in this file. The format is b
 - CI now tests on Python 3.13 and 3.14 (ubuntu-latest only); existing 3.10/3.11/3.12 tests on all three OSes remain unchanged.
 - Added Python 3.13 and 3.14 classifiers to `pyproject.toml`.
 
+### Fixed
+- All text file I/O now uses explicit UTF-8 encoding instead of the platform locale default. On Windows (cp1252) the prompt templates were read with mojibake for any non-ASCII character (e.g. the em-dash in `system.md`'s heading), and bundles or artifacts containing non-ASCII text could be written or read incorrectly. Exposed by the new re-plan tests failing on the Windows CI runner.
+
 ## [0.4.0] - 2026-07-13
 
 ### Added

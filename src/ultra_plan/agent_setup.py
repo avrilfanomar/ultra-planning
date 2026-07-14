@@ -272,7 +272,7 @@ def build_skills_context(
                 lines.append(f"_Rationale: {rationale}_")
             for md in md_files:
                 try:
-                    body = md.read_text()
+                    body = md.read_text(encoding="utf-8")
                 except OSError:
                     missing.append(name)
                     continue

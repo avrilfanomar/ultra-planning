@@ -13,7 +13,7 @@ def atomic_write_text(path: Path, content: str) -> None:
     """
     tmp = path.with_suffix(path.suffix + ".tmp")
     try:
-        tmp.write_text(content)
+        tmp.write_text(content, encoding="utf-8")
         os.replace(tmp, path)
     except BaseException:
         # Best-effort cleanup so failed writes don't leave .tmp turds behind.

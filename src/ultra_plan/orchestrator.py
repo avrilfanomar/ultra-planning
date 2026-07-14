@@ -44,7 +44,7 @@ def make_replan_callback(out_dir: Path, agent: str) -> ReplanCallback:
 
     def _replan(feedback: str) -> dict:
         bundle_file = out_dir / "bundle.json"
-        current = json.loads(bundle_file.read_text())
+        current = json.loads(bundle_file.read_text(encoding="utf-8"))
         task = current.get("task", "")
         prompt = render_revision_prompt(task, current, feedback)
         log.info("re-planning with %s (feedback: %d chars)...", agent, len(feedback))
@@ -112,16 +112,16 @@ def run_plan(
         )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=2))
+    (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=2), encoding="utf-8")
 
     # Persist the preflight settings used during planning for transparency
     if agent == "claude":
         (out_dir / "preflight-settings.json").write_text(
-            json.dumps(_CLAUDE_PREFLIGHT_SETTINGS, indent=2)
+            json.dumps(_CLAUDE_PREFLIGHT_SETTINGS, indent=2), encoding="utf-8"
         )
     elif agent == "opencode":
         (out_dir / "preflight-config.json").write_text(
-            json.dumps(_OPENCODE_PREFLIGHT_CONFIG, indent=2)
+            json.dumps(_OPENCODE_PREFLIGHT_CONFIG, indent=2), encoding="utf-8"
         )
 
     log.info("bundle written to %s", out_dir)

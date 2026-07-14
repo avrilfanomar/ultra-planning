@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             bundle_file = bundle_dir / "bundle.json"
             if not bundle_file.exists():
                 raise FileNotFoundError(f"No bundle.json found at {bundle_dir}")
-            bundle = json.loads(bundle_file.read_text())
+            bundle = json.loads(bundle_file.read_text(encoding="utf-8"))
             fetched, failed = fetch_skills(
                 bundle, bundle_dir, force=args.force, allow_unpinned=args.allow_unpinned
             )
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
             bundle_file = bundle_dir / "bundle.json"
             if not bundle_file.exists():
                 raise FileNotFoundError(f"No bundle.json found at {bundle_dir}")
-            bundle = json.loads(bundle_file.read_text())
+            bundle = json.loads(bundle_file.read_text(encoding="utf-8"))
             pinned, unpinned = pin_skills(bundle)
             _io.atomic_write_text(bundle_file, json.dumps(bundle, indent=2))
             log = get_logger(__name__)

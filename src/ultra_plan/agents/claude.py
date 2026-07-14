@@ -69,7 +69,7 @@ def run(prompt: str, *, allowed_tools: list[str]) -> dict:
     with tempfile.TemporaryDirectory(prefix="ultra-plan-preflight-") as tmp:
         tmp_path = Path(tmp)
         settings_file = tmp_path / "settings.json"
-        settings_file.write_text(json.dumps(_PREFLIGHT_SETTINGS))
+        settings_file.write_text(json.dumps(_PREFLIGHT_SETTINGS), encoding="utf-8")
 
         cmd = [
             "claude",

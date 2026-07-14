@@ -50,7 +50,7 @@ def run(prompt: str, *, allowed_tools: list[str]) -> dict:
     del allowed_tools
     with tempfile.TemporaryDirectory(prefix="ultra-plan-preflight-") as tmp:
         tmp_path = Path(tmp)
-        (tmp_path / "opencode.json").write_text(json.dumps(_PREFLIGHT_CONFIG))
+        (tmp_path / "opencode.json").write_text(json.dumps(_PREFLIGHT_CONFIG), encoding="utf-8")
 
         cmd = ["opencode", "run"]
         env = scrub_env(os.environ)

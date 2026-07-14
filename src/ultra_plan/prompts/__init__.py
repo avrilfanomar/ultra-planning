@@ -12,11 +12,11 @@ PRESETS: dict[str, tuple[str, ...]] = {
 
 
 def render_prompt(task: str, sources: list[str]) -> str:
-    parts: list[str] = [(PROMPTS_DIR / "system.md").read_text()]
+    parts: list[str] = [(PROMPTS_DIR / "system.md").read_text(encoding="utf-8")]
     for src in sources:
         if src not in KNOWN_SOURCES:
             raise ValueError(f"Unknown source: {src}")
-        parts.append((SOURCES_DIR / f"{src}.md").read_text())
+        parts.append((SOURCES_DIR / f"{src}.md").read_text(encoding="utf-8"))
     parts.append(f"## Task\n\n{task}\n")
     return "\n\n".join(parts)
 
@@ -32,13 +32,13 @@ def render_revision_prompt(task: str, current_bundle: dict, feedback: str) -> st
     """
     import json
 
-    template = (PROMPTS_DIR / "revision.md").read_text()
+    template = (PROMPTS_DIR / "revision.md").read_text(encoding="utf-8")
     filled = (
         template.replace("{{TASK}}", task)
         .replace("{{CURRENT_BUNDLE}}", json.dumps(current_bundle, indent=2))
         .replace("{{FEEDBACK}}", feedback)
     )
-    return "\n\n".join([(PROMPTS_DIR / "system.md").read_text(), filled])
+    return "\n\n".join([(PROMPTS_DIR / "system.md").read_text(encoding="utf-8"), filled])
 
 
 def resolve_sources(sources_flag: str | None, preset: str) -> list[str]:

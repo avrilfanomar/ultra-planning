@@ -15,10 +15,10 @@ _VALUE_REPR_LIMIT = 200
 
 @lru_cache(maxsize=1)
 def _bundle_validator() -> Draft202012Validator:
-    schema = json.loads((SCHEMA_DIR / "bundle.schema.json").read_text())
+    schema = json.loads((SCHEMA_DIR / "bundle.schema.json").read_text(encoding="utf-8"))
     subs = {}
     for name in SUBSCHEMAS:
-        data = json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text())
+        data = json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
         subs[data["$id"]] = data
     for key, prop in schema.get("properties", {}).items():
         ref = prop.get("$ref") if isinstance(prop, dict) else None
