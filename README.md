@@ -1,5 +1,10 @@
 # ultra-plan
 
+[![CI](https://github.com/avrilfanomar/ultra-planning/actions/workflows/ci.yml/badge.svg)](https://github.com/avrilfanomar/ultra-planning/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/ultra-plan)](https://pypi.org/project/ultra-plan/)
+[![Python versions](https://img.shields.io/pypi/pyversions/ultra-plan)](https://pypi.org/project/ultra-plan/)
+[![License](https://img.shields.io/pypi/l/ultra-plan)](LICENSE)
+
 ultra-plan is a CLI that produces a reviewable bundle of skills, tools, MCP
 servers, and permission patches for a task by delegating discovery to
 a headless agent (Claude Code by default; opencode also supported). The
@@ -7,12 +12,29 @@ bundle is written to disk; nothing is installed.
 
 Planned work is tracked in [ROADMAP.md](ROADMAP.md).
 
+## WHY ULTRA-PLAN
+
+Many agent setups let the agent configure its own tools and permissions as it
+goes, with no chance to review before anything runs. ultra-plan instead writes
+a reviewable bundle to disk — skills, tools, MCP servers, and a permission
+patch — and stops for a human review gate before any of it executes. Skills
+fetched from GitHub are pinned to an immutable commit SHA and verified by
+SHA-256, so what you reviewed is what actually runs (see *Skill pinning*
+below). The permission patch and tool list are scoped to the task rather than
+granted wholesale, and every item is editable or toggleable before you
+confirm. ultra-plan only writes files; nothing is installed or executed until
+you approve it.
+
 ![The ultra-plan review UI: six panels showing the expected outcome, prompt
 recommendations, plan, skills, tools, and permission patch for a bundle, with a
 Confirm button.](docs/media/review-ui.png)
 
 *The review UI for the sample bundle — every skill, tool, and permission is
 editable and toggleable before you confirm. See the [walkthrough](#walkthrough).*
+
+![Review flow: toggle a skill, edit a permission, save draft, confirm](docs/media/review-flow.gif)
+
+*Toggling a skill, editing a permission, saving a draft, and confirming — recorded against the sample bundle.*
 
 ## WHAT IS IN A BUNDLE
 

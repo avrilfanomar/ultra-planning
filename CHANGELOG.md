@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. The format is b
 ## [Unreleased]
 
 ### Added
+- README header badges (CI, PyPI version, Python versions, license) and a "Why ultra-plan" positioning paragraph; embed slot for the `docs/media/review-flow.gif` demo (T17).
 - Re-plan with feedback from the review UI: a new **Request changes** panel
   submits reviewer feedback to a guarded `POST /replan` endpoint that re-runs
   the same hardened preflight planning agent as `run` (original task + current
