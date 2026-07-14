@@ -150,3 +150,12 @@ Validation uses `jsonschema` with friendly error messages (see `validate.py`).
 - Coverage requirement: 80% minimum (`pytest --cov-fail-under=80`)
 - Type checking: mypy targets `src/ultra_plan` only, not tests
 - Deprecation warnings from `ultra_plan.*` modules are promoted to errors in tests
+- **`live` marker** (`tests/test_live_smoke.py`): opt-in tests that shell out to
+  the real `claude` CLI and spend API credits, covering the one thing every
+  other test mocks away — actual agent-subprocess wiring (argv, stdin piping,
+  `--output-format json` envelope shape, `settings.json`/`--mcp-config`
+  acceptance). Skipped by default; only run when both `ULTRA_PLAN_LIVE=1` is
+  set and `claude` is on PATH. Run explicitly with `ULTRA_PLAN_LIVE=1 pytest -m
+  live`. Scheduled weekly (and available via `workflow_dispatch`) in
+  `.github/workflows/live-smoke.yml`, which skips cleanly on forks lacking the
+  `ANTHROPIC_API_KEY` secret.

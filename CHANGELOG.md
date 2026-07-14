@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 - New `pin-skills <dir>` command: pins every enabled GitHub skill in an existing `bundle.json` that isn't already pinned to an immutable commit SHA + per-file SHA-256, and writes the bundle back in place. Repairs an unpinned bundle (`run`'s pinning step failed offline or rate-limited, or the bundle was hand-authored) without re-planning and without needing `--allow-unpinned` at `execute` time. Already-pinned skills are left untouched (idempotent); exits 0 when every enabled skill ends up pinned, 1 (naming the skills in a warning) when any remain unpinned, so scripts can gate on it.
+- Opt-in `live` pytest marker and `tests/test_live_smoke.py`: two small tests that shell out to the real `claude` CLI (a planning round-trip through `agents.claude.run` + schema validation, and an `execute --headless` round-trip against a stripped-down copy of `examples/sample-bundle`) to catch drift between ultra-plan's assumptions and the actual CLI — the exact bug class that shipped the 0.3.3 `mcpServers`-in-`settings.json` regression, since every other test mocks the agent subprocess. Skipped by default (requires `ULTRA_PLAN_LIVE=1` and `claude` on PATH); scheduled weekly via `.github/workflows/live-smoke.yml` (also `workflow_dispatch`-able), which skips cleanly on forks without an `ANTHROPIC_API_KEY` secret.
 
 ### Changed
 - CI now tests on Python 3.13 and 3.14 (ubuntu-latest only); existing 3.10/3.11/3.12 tests on all three OSes remain unchanged.

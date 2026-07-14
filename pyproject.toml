@@ -91,6 +91,9 @@ addopts = "-ra"
 # during testing. Third-party warnings (jsonschema, setuptools, …) stay
 # warnings to avoid CI flapping on patch releases of unrelated deps.
 filterwarnings = ["error::DeprecationWarning:ultra_plan.*"]
+markers = [
+    "live: opt-in tests that shell out to the real `claude` CLI and spend API credits. Skipped unless ULTRA_PLAN_LIVE=1 and `claude` is on PATH; run explicitly with `pytest -m live`. See tests/test_live_smoke.py.",
+]
 
 [tool.coverage.run]
 source = ["src/ultra_plan"]
