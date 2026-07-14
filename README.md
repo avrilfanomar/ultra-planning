@@ -62,6 +62,7 @@ for live runs.
     ultra-plan run "<task>" [flags]
     ultra-plan review <dir>
     ultra-plan fetch-skills <dir>
+    ultra-plan pin-skills <dir>
     ultra-plan execute <dir> [flags]
 
 `run` plans a task: it invokes the agent headless, validates the resulting
@@ -74,6 +75,15 @@ browser. On confirm the final bundle is persisted to `--out`.
 into `<dir>/skills/<name>/` so they can be inlined at execute time. `execute`
 runs this automatically; the standalone command is for preparing a bundle ahead
 of time (or with `--force` to re-fetch).
+
+`pin-skills` repairs an unpinned bundle in place: it pins every enabled GitHub
+skill in `<dir>/bundle.json` that isn't already pinned to an immutable commit
+SHA + per-file SHA-256 (see *Skill pinning* below), so a subsequent `execute`
+needs no `--allow-unpinned`. This is the recovery path when `run`'s pinning
+step failed (offline, or rate limited without a `GITHUB_TOKEN`) or when a
+bundle was hand-authored. Already-pinned skills are left untouched. Exits 0
+when every enabled skill ends up pinned, 1 (naming the skills in a warning)
+when any remain unpinned — useful for gating scripts.
 
 `execute` reads `bundle.json`, materializes agent config into the bundle
 directory, builds an execution prompt from the plan, prompt recommendations,
@@ -183,3 +193,10 @@ that gap, ultra-plan pins skills to immutable content:
 Because a `GITHUB_TOKEN`-less environment is rate limited, pinning may fail and
 you may need `--allow-unpinned` more often — that's the safe default for an
 integrity feature. Set `GITHUB_TOKEN`/`GH_TOKEN` to make pinning reliable.
+
+If a bundle was written with unpinned skills — `run`'s pinning step failed, or
+the bundle was hand-authored — `ultra-plan pin-skills <dir>` repairs it without
+re-planning: it pins every enabled skill that isn't already pinned and rewrites
+`bundle.json` in place, so `execute` no longer needs `--allow-unpinned` for
+those skills. It's the same idempotent `pin_skills()` step `run` uses, exposed
+as a standalone command.

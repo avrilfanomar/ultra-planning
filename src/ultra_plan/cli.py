@@ -6,14 +6,14 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, _io
 from ._logging import configure_logging, get_logger
 from .executor import execute_bundle
 from .orchestrator import default_out_dir, review_existing, run_plan
 from .prompts import resolve_sources
-from .skills_fetch import fetch_skills
+from .skills_fetch import fetch_skills, pin_skills
 
-_SUBCOMMANDS = {"run", "review", "execute", "fetch-skills"}
+_SUBCOMMANDS = {"run", "review", "execute", "fetch-skills", "pin-skills"}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -105,6 +105,20 @@ def _build_parser() -> argparse.ArgumentParser:
              "unpinned skills are refused.",
     )
 
+    ps = sub.add_parser(
+        "pin-skills",
+        help="Pin unpinned GitHub skills in an existing bundle to an immutable commit SHA.",
+        description="Pin every enabled GitHub skill in <dir>/bundle.json that "
+                     "isn't already pinned, resolving its source_url ref to an "
+                     "immutable commit SHA and recording a SHA-256 for each "
+                     "*.md file, so a subsequent execute needs no "
+                     "--allow-unpinned. Already-pinned skills are left "
+                     "untouched. Unauthenticated GitHub API calls are rate "
+                     "limited; set GITHUB_TOKEN or GH_TOKEN to make pinning "
+                     "reliable.",
+    )
+    ps.add_argument("dir", help="Bundle directory containing bundle.json.")
+
     return p
 
 
@@ -143,6 +157,25 @@ def main(argv: list[str] | None = None) -> int:
             log.info("fetched %d skill(s); %d could not be fetched", len(fetched), len(failed))
             if failed:
                 log.warning("not fetched: %s", ", ".join(failed))
+            return 0
+
+        if args.command == "pin-skills":
+            bundle_dir = Path(args.dir).resolve()
+            bundle_file = bundle_dir / "bundle.json"
+            if not bundle_file.exists():
+                raise FileNotFoundError(f"No bundle.json found at {bundle_dir}")
+            bundle = json.loads(bundle_file.read_text())
+            pinned, unpinned = pin_skills(bundle)
+            _io.atomic_write_text(bundle_file, json.dumps(bundle, indent=2))
+            log = get_logger(__name__)
+            if pinned:
+                log.info("pinned %d skill(s) to commit SHA", len(pinned))
+            if unpinned:
+                log.warning(
+                    "could not pin skill(s): %s (execute will require --allow-unpinned for these)",
+                    ", ".join(unpinned),
+                )
+                return 1
             return 0
 
         if args.command == "execute":

@@ -39,11 +39,18 @@ bundle.json ──▶ materialize config ──▶ fetch skills ──▶ build 
 
 1. `executor.execute_bundle()` loads `bundle.json`.
 2. For Claude, `agent_setup.build_claude_settings()` maps permissions into `settings.json` and `build_claude_mcp_config()` maps MCP tools (with `command`/`url`) into `mcp-servers.json`; for Opencode, `build_opencode_config()` writes both permissions and MCP into `opencode.json`. All files land in the bundle directory.
-3. Skill bodies are fetched (best-effort, post-review) into `skills/<name>/` by `skills_fetch.fetch_skills()` so they can be inlined; `--no-fetch-skills` skips this.
+3. Skill bodies are fetched (best-effort, post-review) into `skills/<name>/` by `skills_fetch.fetch_skills()` so they can be inlined; `--no-fetch-skills` skips this. A pinned skill (`commit_sha` + `files`) is fetched by that commit SHA and verified; an unpinned one is refused unless `--allow-unpinned` is passed.
 4. The execution prompt is assembled in this order: `# Skills` → `# Instructions` (from `prompt_recommendations`) → `# Expected Outcome` → `# Plan` → `# Task`.
 5. The tool allowlist is built from enabled tools: MCP tools become `mcp__<name>__*` wildcards; `cli`/`lib` tools are install-only and are not added (built-in auto-approval comes from `permissions.allow`).
 6. The agent CLI is launched. Working directory defaults to the bundle directory; `--cwd` overrides it. For Claude, permissions are passed via `--settings` and MCP servers via `--mcp-config mcp-servers.json --strict-mcp-config` (Claude does not read MCP servers from `settings.json`). For Opencode, `opencode.json` is copied to the custom cwd so config discovery works.
 7. `--headless` switches to non-interactive JSON output for CI/automation.
+
+If `run_plan()`'s pinning step couldn't reach GitHub (offline, or rate limited
+without a `GITHUB_TOKEN`), or the bundle was hand-authored, the standalone
+`ultra-plan pin-skills <dir>` command runs the same `skills_fetch.pin_skills()`
+against an existing `bundle.json` and writes it back with `_io.atomic_write_text`,
+repairing the bundle without a re-plan and without `--allow-unpinned`. It exits
+1 (naming the skills) if any enabled skill remains unpinned afterward.
 
 ## Design principles
 
@@ -93,7 +100,7 @@ bundle.json ──▶ materialize config ──▶ fetch skills ──▶ build 
 | `orchestrator.py` | `run_plan()`, `review_existing()`, agent registry |
 | `executor.py` | `execute_bundle()` and per-agent execute helpers |
 | `agent_setup.py` | Pure functions: `build_claude_settings()` (permissions), `build_claude_mcp_config()` (MCP), `build_opencode_config()`, `build_skills_context()` |
-| `skills_fetch.py` | `fetch_skills()`: download enabled skills' bodies from GitHub into `skills/<name>/` (host-allowlisted) |
+| `skills_fetch.py` | `fetch_skills()`: download enabled skills' bodies from GitHub into `skills/<name>/` (host-allowlisted); `pin_skills()`: pin enabled skills to an immutable commit SHA + per-file SHA-256, used by `run` (post-validation) and the standalone `pin-skills` command |
 | `validate.py` | Bundle schema validation |
 | `agents/claude.py`, `agents/opencode.py` | `run()`: subprocess invocation with preflight perms |
 | `agents/_env.py` | `scrub_env()`: remove credentials before subprocess |

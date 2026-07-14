@@ -84,3 +84,12 @@ def test_allow_unpinned_flag():
     # fetch-skills
     assert p.parse_args(["fetch-skills", "./out"]).allow_unpinned is False
     assert p.parse_args(["fetch-skills", "./out", "--allow-unpinned"]).allow_unpinned is True
+
+
+def test_pin_skills_subcommand():
+    p = _build_parser()
+    ns = p.parse_args(["pin-skills", "./out"])
+    assert ns.command == "pin-skills"
+    assert ns.dir == "./out"
+    # The subcommand is recognized and not rewritten into a `run` task.
+    assert _normalize_argv(["pin-skills", "./out"]) == ["pin-skills", "./out"]

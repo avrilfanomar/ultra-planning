@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- New `pin-skills <dir>` command: pins every enabled GitHub skill in an existing `bundle.json` that isn't already pinned to an immutable commit SHA + per-file SHA-256, and writes the bundle back in place. Repairs an unpinned bundle (`run`'s pinning step failed offline or rate-limited, or the bundle was hand-authored) without re-planning and without needing `--allow-unpinned` at `execute` time. Already-pinned skills are left untouched (idempotent); exits 0 when every enabled skill ends up pinned, 1 (naming the skills in a warning) when any remain unpinned, so scripts can gate on it.
+
 ## [0.4.0] - 2026-07-13
 
 ### Added
