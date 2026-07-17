@@ -44,7 +44,13 @@ _PREFLIGHT_CONFIG: dict = {
 }
 
 
-def run(prompt: str, *, allowed_tools: list[str]) -> dict:
+def run(
+    prompt: str,
+    *,
+    allowed_tools: list[str],
+    model: str | None = None,
+    timeout: int | None = None,
+) -> dict:
     # `allowed_tools` is enforced via the materialized opencode.json policy,
     # not via CLI flags. Accepted for interface parity with the claude agent.
     del allowed_tools
@@ -53,6 +59,8 @@ def run(prompt: str, *, allowed_tools: list[str]) -> dict:
         (tmp_path / "opencode.json").write_text(json.dumps(_PREFLIGHT_CONFIG), encoding="utf-8")
 
         cmd = ["opencode", "run"]
+        if model:
+            cmd.extend(["--model", model])
         env = scrub_env(os.environ)
 
         def _invoke() -> subprocess.CompletedProcess:
@@ -64,7 +72,7 @@ def run(prompt: str, *, allowed_tools: list[str]) -> dict:
                 check=True,
                 env=env,
                 cwd=tmp_path,
-                timeout=resolve_timeout(),
+                timeout=resolve_timeout(timeout),
             )
 
         try:

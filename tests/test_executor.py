@@ -7,8 +7,10 @@ import pytest
 
 from tests.fixtures import valid_bundle
 from ultra_plan.executor import (
+    _build_claude_argv,
     _build_execute_env,
     _build_execution_prompt,
+    _build_opencode_argv,
     _build_tool_list,
     _materialize_agent_config,
     execute_bundle,
@@ -34,6 +36,19 @@ def test_build_tool_list():
     assert "requests" not in result
     assert "mcp__disabled-mcp__*" not in result
     assert len(result) == 2
+
+
+def test_build_claude_argv_model_passthrough():
+    cmd = _build_claude_argv([], None, True, "opus")
+    assert cmd[cmd.index("--model") + 1] == "opus"
+    # Omitted model adds no flag.
+    assert "--model" not in _build_claude_argv([], None, True)
+
+
+def test_build_opencode_argv_model_passthrough():
+    cmd = _build_opencode_argv(False, "anthropic/claude-sonnet-5")
+    assert cmd[cmd.index("--model") + 1] == "anthropic/claude-sonnet-5"
+    assert "--model" not in _build_opencode_argv(False)
 
 
 def test_build_execution_prompt():

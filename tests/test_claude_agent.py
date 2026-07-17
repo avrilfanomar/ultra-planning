@@ -49,6 +49,28 @@ class TestClaudeAgent:
         # cwd must be sandboxed (matches the temp dir holding settings.json)
         assert args[1]["cwd"] is not None
 
+    def test_run_passes_model_flag(self):
+        """--model is forwarded to the claude CLI; omitted when unset."""
+        mock_result = Mock()
+        mock_result.stdout = json.dumps({
+            "result": """===BUNDLE-BEGIN===
+```json
+{"skills": [], "tools": [], "permissions": {"allow": [], "deny": []},
+ "plan_markdown": "m", "prompt_recommendations": "m"}
+```
+===BUNDLE-END==="""
+        })
+        mock_result.returncode = 0
+
+        with patch("subprocess.run", return_value=mock_result) as mock_run:
+            claude.run("test prompt", allowed_tools=["Read"], model="opus")
+        cmd = mock_run.call_args[0][0]
+        assert cmd[cmd.index("--model") + 1] == "opus"
+
+        with patch("subprocess.run", return_value=mock_result) as mock_run:
+            claude.run("test prompt", allowed_tools=["Read"])
+        assert "--model" not in mock_run.call_args[0][0]
+
     def test_run_success_with_direct_json(self):
         """Test successful run with direct JSON in stdout."""
         mock_result = Mock()

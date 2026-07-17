@@ -129,7 +129,12 @@ def _materialize_agent_config(bundle: dict, bundle_dir: Path, agent: str) -> Pat
     return None
 
 
-def _build_claude_argv(tool_list: list[str], bundle_dir: Path | None, interactive: bool) -> list[str]:
+def _build_claude_argv(
+    tool_list: list[str],
+    bundle_dir: Path | None,
+    interactive: bool,
+    model: str | None = None,
+) -> list[str]:
     """Build the claude CLI argv (excluding the prompt itself).
 
     Shared by ``execute_claude`` (which appends/pipes the prompt) and the
@@ -140,6 +145,8 @@ def _build_claude_argv(tool_list: list[str], bundle_dir: Path | None, interactiv
     if not interactive:
         cmd.append("-p")
         cmd.extend(["--output-format", "json"])
+    if model:
+        cmd.extend(["--model", model])
     if tool_list:
         cmd.extend(["--allowedTools", ",".join(tool_list)])
     if bundle_dir is not None:
@@ -152,9 +159,11 @@ def _build_claude_argv(tool_list: list[str], bundle_dir: Path | None, interactiv
     return cmd
 
 
-def _build_opencode_argv(interactive: bool) -> list[str]:
+def _build_opencode_argv(interactive: bool, model: str | None = None) -> list[str]:
     """Build the opencode CLI argv (excluding the prompt itself). See ``_build_claude_argv``."""
     cmd = ["opencode", "run"]
+    if model:
+        cmd.extend(["--model", model])
     if not interactive:
         cmd.append("--dangerously-skip-permissions")
         cmd.extend(["--format", "json"])
@@ -206,6 +215,7 @@ def execute_claude(
     bundle_dir: Path | None = None,
     pass_env: list[str] | None = None,
     timeout: int | None = None,
+    model: str | None = None,
 ) -> subprocess.CompletedProcess:
     """Execute a task using the Claude CLI with bundle configuration.
 
@@ -217,6 +227,7 @@ def execute_claude(
             and to write captured headless stdout/stderr.
         pass_env: Optional list of environment variable names to pass through
             in addition to the scrubbed allowlist.
+        model: Optional model passed through to the agent CLI as ``--model``.
 
     Returns:
         The completed subprocess result.
@@ -233,7 +244,7 @@ def execute_claude(
     # steal the user's TTY. Uses materialized settings.json/mcp-servers.json
     # from bundle_dir if available. --strict-mcp-config makes the reviewed
     # bundle the only MCP source, ignoring the user's ambient ~/.claude.json/.mcp.json.
-    cmd = _build_claude_argv(tool_list, bundle_dir, interactive)
+    cmd = _build_claude_argv(tool_list, bundle_dir, interactive, model)
 
     # Prepare environment (scrubbed + opt-in passthrough)
     env = _build_execute_env(pass_env)
@@ -294,6 +305,7 @@ def execute_opencode(
     bundle_dir: Path | None = None,
     pass_env: list[str] | None = None,
     timeout: int | None = None,
+    model: str | None = None,
 ) -> subprocess.CompletedProcess:
     """Execute a task using the opencode CLI with bundle configuration.
 
@@ -304,6 +316,8 @@ def execute_opencode(
         bundle_dir: Bundle directory; when set, persists captured headless output here.
         pass_env: Optional list of environment variable names to pass through
             in addition to the scrubbed allowlist.
+        model: Optional model passed through to the agent CLI as ``--model``
+            (opencode expects ``provider/model``).
 
     Returns:
         The completed subprocess result.
@@ -311,7 +325,7 @@ def execute_opencode(
     # Build the execution prompt
     prompt = _build_execution_prompt(bundle, bundle_dir)
 
-    cmd = _build_opencode_argv(interactive)
+    cmd = _build_opencode_argv(interactive, model)
 
     # Determine effective cwd and ensure opencode.json is discoverable.
     # When no explicit cwd is given, run from bundle_dir so opencode picks up
@@ -390,7 +404,9 @@ def execute_opencode(
         raise classify_cli_error(e, cli_name="opencode") from e
 
 
-def _confirmation_summary(bundle: dict, *, agent: str, cwd: Path | None) -> str:
+def _confirmation_summary(
+    bundle: dict, *, agent: str, cwd: Path | None, model: str | None = None
+) -> str:
     """Render a human-readable summary of what `execute` is about to run."""
     tools = bundle.get("tools", [])
     tool_list = _build_tool_list(tools)
@@ -399,6 +415,7 @@ def _confirmation_summary(bundle: dict, *, agent: str, cwd: Path | None) -> str:
     lines = [
         "[ultra-plan] About to execute:",
         f"  agent: {agent}",
+        f"  model: {model if model else '(agent default)'}",
         f"  cwd: {cwd if cwd is not None else os.getcwd()}",
         f"  allowed tools ({len(tool_list)}): {', '.join(tool_list[:10])}"
         + (" ..." if len(tool_list) > 10 else ""),
@@ -407,7 +424,15 @@ def _confirmation_summary(bundle: dict, *, agent: str, cwd: Path | None) -> str:
     return "\n".join(lines)
 
 
-def _dry_run_report(bundle: dict, bundle_dir: Path, *, agent: str, interactive: bool, cwd: Path) -> None:
+def _dry_run_report(
+    bundle: dict,
+    bundle_dir: Path,
+    *,
+    agent: str,
+    interactive: bool,
+    cwd: Path,
+    model: str | None = None,
+) -> None:
     """Write the execution prompt and print what `execute` would launch, without launching it.
 
     Called after config materialization and skill fetch have already run
@@ -421,11 +446,11 @@ def _dry_run_report(bundle: dict, bundle_dir: Path, *, agent: str, interactive: 
 
     tool_list = _build_tool_list(bundle.get("tools", []))
     if agent == "claude":
-        cmd = _build_claude_argv(tool_list, bundle_dir, interactive)
+        cmd = _build_claude_argv(tool_list, bundle_dir, interactive, model)
         config_candidates = [bundle_dir / "settings.json", bundle_dir / "mcp-servers.json"]
         prompt_note = "prompt appended as a positional argument" if interactive else "prompt piped via stdin"
     elif agent == "opencode":
-        cmd = _build_opencode_argv(interactive)
+        cmd = _build_opencode_argv(interactive, model)
         config_candidates = [bundle_dir / "opencode.json"]
         if interactive:
             # execute_opencode's interactive path appends `-- <prompt>` (the
@@ -463,6 +488,7 @@ def execute_bundle(
     fetch_skills: bool = True,
     allow_unpinned: bool = False,
     dry_run: bool = False,
+    model: str | None = None,
 ) -> subprocess.CompletedProcess | None:
     """Execute a bundle using the specified agent.
 
@@ -482,6 +508,8 @@ def execute_bundle(
         allow_unpinned: If True, fetch skills that were never pinned (no
             ``commit_sha``) by resolving their current ref, with no integrity
             check. Default False refuses unpinned skills.
+        model: Optional model passed through to the agent CLI as ``--model``
+            (a name/alias for claude, ``provider/model`` for opencode).
         dry_run: If True, perform config materialization, skill fetch, and
             prompt assembly exactly as a real run, then write the assembled
             prompt to ``execution-prompt.md`` and print the exact agent argv
@@ -514,7 +542,7 @@ def execute_bundle(
 
         # Interactive confirmation gate.
         if interactive and not yes:
-            print(_confirmation_summary(bundle, agent=agent, cwd=cwd))
+            print(_confirmation_summary(bundle, agent=agent, cwd=cwd, model=model))
             try:
                 answer = input("Proceed? [y/N] ").strip()
             except EOFError:
@@ -540,7 +568,9 @@ def execute_bundle(
             log.warning("skill fetch step failed (%s); continuing without inlined skills", e)
 
     if dry_run:
-        _dry_run_report(bundle, bundle_dir, agent=agent, interactive=interactive, cwd=cwd)
+        _dry_run_report(
+            bundle, bundle_dir, agent=agent, interactive=interactive, cwd=cwd, model=model
+        )
         return None
 
     if agent == "claude":
@@ -551,6 +581,7 @@ def execute_bundle(
             bundle_dir=bundle_dir,
             pass_env=pass_env,
             timeout=timeout,
+            model=model,
         )
     elif agent == "opencode":
         return execute_opencode(
@@ -560,6 +591,7 @@ def execute_bundle(
             bundle_dir=bundle_dir,
             pass_env=pass_env,
             timeout=timeout,
+            model=model,
         )
     else:
         raise ValueError(f"Unknown agent: {agent}")

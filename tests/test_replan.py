@@ -22,7 +22,7 @@ def test_make_replan_callback_validates_pins_writes_returns(tmp_path: Path, monk
 
     captured = {}
 
-    def fake_agent(prompt: str, *, allowed_tools: list[str]) -> dict:
+    def fake_agent(prompt: str, *, allowed_tools: list[str], **kwargs: object) -> dict:
         captured["prompt"] = prompt
         captured["allowed_tools"] = allowed_tools
         revised = valid_bundle()
@@ -57,7 +57,7 @@ def test_make_replan_callback_validates_pins_writes_returns(tmp_path: Path, monk
 def test_make_replan_callback_raises_on_invalid_bundle(tmp_path: Path, monkeypatch):
     (tmp_path / "bundle.json").write_text(json.dumps(valid_bundle()))
 
-    def fake_agent(prompt: str, *, allowed_tools: list[str]) -> dict:
+    def fake_agent(prompt: str, *, allowed_tools: list[str], **kwargs: object) -> dict:
         return malformed_bundle()
 
     pinned = []

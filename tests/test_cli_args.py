@@ -86,6 +86,34 @@ def test_allow_unpinned_flag():
     assert p.parse_args(["fetch-skills", "./out", "--allow-unpinned"]).allow_unpinned is True
 
 
+def test_model_defaults_to_none():
+    p = _build_parser()
+    assert p.parse_args(_normalize_argv(["task"])).model is None
+    assert p.parse_args(["review", "./out"]).model is None
+    assert p.parse_args(["execute", "./out"]).model is None
+
+
+def test_model_parsed_on_run_review_execute():
+    p = _build_parser()
+    assert p.parse_args(_normalize_argv(["task", "--model", "opus"])).model == "opus"
+    assert p.parse_args(["review", "./out", "--model", "sonnet"]).model == "sonnet"
+    ns = p.parse_args(["execute", "./out", "--model", "anthropic/claude-sonnet-5"])
+    assert ns.model == "anthropic/claude-sonnet-5"
+
+
+def test_run_timeout_flag():
+    p = _build_parser()
+    assert p.parse_args(_normalize_argv(["task"])).timeout is None
+    assert p.parse_args(_normalize_argv(["task", "--timeout", "900"])).timeout == 900
+
+
+def test_run_preset_choices_enforced():
+    p = _build_parser()
+    assert p.parse_args(_normalize_argv(["task", "--preset", "local-only"])).preset == "local-only"
+    with pytest.raises(SystemExit):
+        p.parse_args(_normalize_argv(["task", "--preset", "bogus"]))
+
+
 def test_pin_skills_subcommand():
     p = _build_parser()
     ns = p.parse_args(["pin-skills", "./out"])

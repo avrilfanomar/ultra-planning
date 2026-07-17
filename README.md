@@ -89,7 +89,10 @@ for live runs.
 
 `run` plans a task: it invokes the agent headless, validates the resulting
 bundle against JSON schemas, starts a local review server, and opens a
-browser. On confirm the final bundle is persisted to `--out`.
+browser. On confirm the final bundle is persisted to `--out`. `--agent`
+selects the planning CLI (`claude` or `opencode`), `--model` picks the model
+it runs (e.g. `--model opus` for claude, `--model anthropic/claude-sonnet-5`
+for opencode), and `--timeout` bounds the planning subprocess.
 
 `review` re-opens the review UI for an existing bundle directory. Pass
 `--agent claude` (or `--agent opencode`) to enable the review UI's **Request
@@ -115,7 +118,8 @@ when any remain unpinned — useful for gating scripts.
 directory, builds an execution prompt from the plan, prompt recommendations,
 expected outcome, and original task, and launches the configured agent. By
 default execute is interactive; `--headless` runs non-interactively with
-JSON output. `--dry-run` performs every step up to the launch — config
+JSON output, and `--model` selects the model the executing agent runs with.
+`--dry-run` performs every step up to the launch — config
 materialization, skill fetch, prompt assembly — writes the prompt to
 `execution-prompt.md`, prints the exact agent argv and the files written, and
 exits 0 without prompting for confirmation or starting the agent.

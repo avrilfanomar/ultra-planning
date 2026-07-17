@@ -27,7 +27,9 @@ AGENTS: dict[str, AgentFn] = {
 DEFAULT_ALLOWED_TOOLS = ["WebSearch", "WebFetch"]
 
 
-def make_replan_callback(out_dir: Path, agent: str) -> ReplanCallback:
+def make_replan_callback(
+    out_dir: Path, agent: str, *, model: str | None = None, timeout: int | None = None
+) -> ReplanCallback:
     """Build the re-plan callback the review server invokes on POST /replan.
 
     Each call re-reads the current ``bundle.json`` (so it reflects any draft
@@ -48,7 +50,9 @@ def make_replan_callback(out_dir: Path, agent: str) -> ReplanCallback:
         task = current.get("task", "")
         prompt = render_revision_prompt(task, current, feedback)
         log.info("re-planning with %s (feedback: %d chars)...", agent, len(feedback))
-        revised = AGENTS[agent](prompt, allowed_tools=DEFAULT_ALLOWED_TOOLS)
+        revised = AGENTS[agent](
+            prompt, allowed_tools=DEFAULT_ALLOWED_TOOLS, model=model, timeout=timeout
+        )
         revised.setdefault("task", task)
         try:
             validate_bundle_friendly(revised)
@@ -88,13 +92,15 @@ def run_plan(
     out_dir: Path,
     port: int,
     open_browser: bool,
+    model: str | None = None,
+    timeout: int | None = None,
 ) -> Path:
     if agent not in AGENTS:
         raise ValueError(f"Unknown agent: {agent}")
-    log.info("agent=%s sources=%s", agent, ",".join(sources) or "(none)")
+    log.info("agent=%s sources=%s model=%s", agent, ",".join(sources) or "(none)", model or "(agent default)")
     prompt = render_prompt(task, sources)
     log.info("invoking %s...", agent)
-    bundle = AGENTS[agent](prompt, allowed_tools=DEFAULT_ALLOWED_TOOLS)
+    bundle = AGENTS[agent](prompt, allowed_tools=DEFAULT_ALLOWED_TOOLS, model=model, timeout=timeout)
     bundle.setdefault("task", task)
     validate_bundle_friendly(bundle)
 
@@ -129,15 +135,20 @@ def run_plan(
         out_dir,
         port=port,
         open_browser=open_browser,
-        replan=make_replan_callback(out_dir, agent),
+        replan=make_replan_callback(out_dir, agent, model=model, timeout=timeout),
     )
     return out_dir
 
 
 def review_existing(
-    out_dir: Path, *, port: int, open_browser: bool, agent: str | None = None
+    out_dir: Path,
+    *,
+    port: int,
+    open_browser: bool,
+    agent: str | None = None,
+    model: str | None = None,
 ) -> None:
     if not (out_dir / "bundle.json").exists():
         raise FileNotFoundError(f"No bundle.json at {out_dir}")
-    replan = make_replan_callback(out_dir, agent) if agent else None
+    replan = make_replan_callback(out_dir, agent, model=model) if agent else None
     serve(out_dir, port=port, open_browser=open_browser, replan=replan)

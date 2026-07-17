@@ -62,7 +62,13 @@ _PREFLIGHT_SETTINGS: dict = {
 }
 
 
-def run(prompt: str, *, allowed_tools: list[str]) -> dict:
+def run(
+    prompt: str,
+    *,
+    allowed_tools: list[str],
+    model: str | None = None,
+    timeout: int | None = None,
+) -> dict:
     # Pipe the prompt via stdin rather than positional argv so that prompts
     # beginning with "-" can never be misinterpreted as CLI flags. The `-p`
     # flag without a value tells claude to read the user message from stdin.
@@ -81,6 +87,8 @@ def run(prompt: str, *, allowed_tools: list[str]) -> dict:
             "--allowedTools",
             ",".join(allowed_tools),
         ]
+        if model:
+            cmd.extend(["--model", model])
 
         env = scrub_env(os.environ)
 
@@ -93,7 +101,7 @@ def run(prompt: str, *, allowed_tools: list[str]) -> dict:
                 check=True,
                 env=env,
                 cwd=tmp_path,
-                timeout=resolve_timeout(),
+                timeout=resolve_timeout(timeout),
             )
 
         try:

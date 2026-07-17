@@ -10,32 +10,121 @@ from . import __version__, _io
 from ._logging import configure_logging, get_logger
 from .executor import execute_bundle
 from .orchestrator import default_out_dir, review_existing, run_plan
-from .prompts import resolve_sources
+from .prompts import KNOWN_SOURCES, PRESETS, resolve_sources
 from .skills_fetch import fetch_skills, pin_skills
 
 _SUBCOMMANDS = {"run", "review", "execute", "fetch-skills", "pin-skills"}
 
 
+_MODEL_HELP = (
+    "Model to run the agent with, passed through to the agent CLI as "
+    "--model. For claude: an alias like 'sonnet', 'opus', 'haiku', or a "
+    "full model name. For opencode: 'provider/model', e.g. "
+    "'anthropic/claude-sonnet-5'. Default: the agent's own configured model."
+)
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ultra-plan", description="Ultra planning over web sources.")
+    p = argparse.ArgumentParser(
+        prog="ultra-plan",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "Plan agent tasks into reviewable bundles of skills, tools, MCP servers,\n"
+            "and permissions.\n"
+            "\n"
+            "A headless planning agent (claude or opencode) researches the task inside\n"
+            "a hardened sandbox (scrubbed environment, no file system or shell tools,\n"
+            "restricted web fetch) and returns a bundle. ultra-plan validates it, pins\n"
+            "skills to immutable commits, and opens a local review UI where you approve,\n"
+            "edit, or request a re-plan before anything is executed."
+        ),
+        epilog=(
+            "examples:\n"
+            "  ultra-plan \"add dark mode to the settings page\"\n"
+            "                                        # bare task = shorthand for 'run'\n"
+            "  ultra-plan run \"fix flaky CI\" --model opus --sources github,web\n"
+            "  ultra-plan review ./ultra-plan/fix-flaky-ci --agent claude\n"
+            "  ultra-plan execute ./ultra-plan/fix-flaky-ci --model sonnet\n"
+            "  ultra-plan execute ./ultra-plan/fix-flaky-ci --headless --yes --timeout 900\n"
+            "  ultra-plan pin-skills ./ultra-plan/fix-flaky-ci\n"
+            "\n"
+            "environment:\n"
+            "  ULTRA_PLAN_TIMEOUT   default subprocess timeout in seconds (see --timeout)\n"
+            "  GITHUB_TOKEN/GH_TOKEN  authenticate GitHub API calls used for skill pinning\n"
+            "\n"
+            "Run 'ultra-plan <command> --help' for command-specific options."
+        ),
+    )
     p.add_argument("-v", "--version", action="version", version=f"ultra-plan {__version__}")
     verbosity = p.add_mutually_exclusive_group()
     verbosity.add_argument("-q", "--quiet", action="store_true", help="Suppress INFO logs.")
     verbosity.add_argument("--verbose", action="store_true", help="Enable DEBUG logs for ultra_plan.*")
     verbosity.add_argument("--debug", action="store_true", help="Enable DEBUG logs globally.")
-    sub = p.add_subparsers(dest="command", required=True)
+    sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
-    run = sub.add_parser("run", help="Run the full ultra-plan flow.")
-    run.add_argument("task", help="The task to plan for.")
-    run.add_argument("--agent", choices=["claude", "opencode"], default="claude")
-    run.add_argument("--sources", default=None, help="Comma-separated: github,mcp,anthropic,web")
-    run.add_argument("--preset", default="wide", help="Preset to use when --sources is unset.")
-    run.add_argument("--out", default=None, help="Output directory.")
-    run.add_argument("--port", type=int, default=7777)
-    run.add_argument("--no-browser", action="store_true")
+    run = sub.add_parser(
+        "run",
+        help="Plan a task and open the review UI (default command).",
+        description="Plan a task with a sandboxed agent, validate and pin the "
+                    "resulting bundle, then open the local review UI. A bare "
+                    "task as the first argument ('ultra-plan \"my task\"') is "
+                    "shorthand for this command.",
+    )
+    run.add_argument("task", help="The task to plan for, in natural language.")
+    agent_opts = run.add_argument_group("agent options")
+    agent_opts.add_argument(
+        "--agent",
+        choices=["claude", "opencode"],
+        default="claude",
+        help="Planning agent CLI to delegate to. Default: claude.",
+    )
+    agent_opts.add_argument("--model", default=None, metavar="MODEL", help=_MODEL_HELP)
+    agent_opts.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        metavar="SECONDS",
+        help="Planning subprocess timeout in seconds (default 1800; "
+             "overridden by ULTRA_PLAN_TIMEOUT env). 0 disables.",
+    )
+    plan_opts = run.add_argument_group("planning options")
+    plan_opts.add_argument(
+        "--sources",
+        default=None,
+        metavar="LIST",
+        help="Comma-separated discovery sources the planner researches: "
+             f"{','.join(KNOWN_SOURCES)}. Default: the --preset selection.",
+    )
+    plan_opts.add_argument(
+        "--preset",
+        default="wide",
+        choices=sorted(PRESETS),
+        help="Source preset used when --sources is unset: 'wide' (all "
+             "sources) or 'local-only' (no web research). Default: wide.",
+    )
+    review_opts = run.add_argument_group("output / review UI options")
+    review_opts.add_argument(
+        "--out",
+        default=None,
+        metavar="DIR",
+        help="Bundle output directory. Default: ./ultra-plan/<task-slug>/.",
+    )
+    review_opts.add_argument(
+        "--port", type=int, default=7777, help="Review UI port. Default: 7777."
+    )
+    review_opts.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Don't open the review UI in a browser automatically.",
+    )
 
-    rev = sub.add_parser("review", help="Re-open the review UI for an existing bundle.")
-    rev.add_argument("dir", help="Bundle directory.")
+    rev = sub.add_parser(
+        "review",
+        help="Re-open the review UI for an existing bundle.",
+        description="Serve the review UI for a bundle produced by an earlier "
+                    "'run', to approve or edit it again.",
+    )
+    rev.add_argument("dir", help="Bundle directory containing bundle.json.")
     rev.add_argument(
         "--agent",
         choices=["claude", "opencode"],
@@ -44,14 +133,46 @@ def _build_parser() -> argparse.ArgumentParser:
              "under the same hardened preflight as 'run'. Omit to review "
              "without re-planning (no agent needed on PATH).",
     )
-    rev.add_argument("--port", type=int, default=7777)
-    rev.add_argument("--no-browser", action="store_true")
+    rev.add_argument(
+        "--model",
+        default=None,
+        metavar="MODEL",
+        help=_MODEL_HELP + " Only used with --agent for re-planning.",
+    )
+    rev.add_argument("--port", type=int, default=7777, help="Review UI port. Default: 7777.")
+    rev.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Don't open the review UI in a browser automatically.",
+    )
 
-    exe = sub.add_parser("execute", help="Execute a prepared bundle with the selected agent.")
+    exe = sub.add_parser(
+        "execute",
+        help="Execute an approved bundle with the selected agent.",
+        description="Materialize agent config from bundle.json, fetch pinned "
+                    "skills, assemble the execution prompt, and launch the "
+                    "agent with the reviewed tools and permissions.",
+    )
     exe.add_argument("dir", help="Bundle directory containing bundle.json.")
-    exe.add_argument("--agent", choices=["claude", "opencode"], default="claude")
-    exe.add_argument("--headless", action="store_true", help="Run in non-interactive mode.")
-    exe.add_argument("--cwd", default=None, help="Working directory for execution (defaults to bundle dir).")
+    exe.add_argument(
+        "--agent",
+        choices=["claude", "opencode"],
+        default="claude",
+        help="Agent CLI to execute the bundle with. Default: claude.",
+    )
+    exe.add_argument("--model", default=None, metavar="MODEL", help=_MODEL_HELP)
+    exe.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run non-interactively (no TTY): the agent prints a JSON result "
+             "captured into the bundle directory. Requires --yes.",
+    )
+    exe.add_argument(
+        "--cwd",
+        default=None,
+        metavar="DIR",
+        help="Working directory for execution. Default: the bundle directory.",
+    )
     exe.add_argument(
         "--pass-env",
         action="append",
@@ -158,11 +279,16 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "review":
+            if args.model and not args.agent:
+                get_logger(__name__).warning(
+                    "--model has no effect without --agent (re-planning disabled)"
+                )
             review_existing(
                 Path(args.dir).resolve(),
                 port=args.port,
                 open_browser=not args.no_browser,
                 agent=args.agent,
+                model=args.model,
             )
             return 0
 
@@ -220,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
                 fetch_skills=not args.no_fetch_skills,
                 allow_unpinned=args.allow_unpinned,
                 dry_run=args.dry_run,
+                model=args.model,
             )
             return 0
 
@@ -232,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=out,
             port=args.port,
             open_browser=not args.no_browser,
+            model=args.model,
+            timeout=args.timeout,
         )
         return 0
     except KeyboardInterrupt:
@@ -246,6 +375,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except PermissionError as e:
         print(f"error: permission denied: {e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        # Bad option values that argparse can't validate (e.g. --sources items)
+        print(f"error: {e}", file=sys.stderr)
         return 2
     except RuntimeError as e:
         print(f"error: {e}", file=sys.stderr)

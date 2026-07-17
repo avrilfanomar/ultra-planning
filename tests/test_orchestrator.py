@@ -12,7 +12,7 @@ from ultra_plan.review.server import write_derived_artifacts
 def test_run_plan_writes_artifacts(tmp_path: Path, monkeypatch):
     captured = {}
 
-    def fake_run(prompt: str, *, allowed_tools: list[str]) -> dict:
+    def fake_run(prompt: str, *, allowed_tools: list[str], **kwargs: object) -> dict:
         captured["prompt"] = prompt
         captured["allowed_tools"] = allowed_tools
         return valid_bundle()
@@ -53,8 +53,33 @@ def test_run_plan_writes_artifacts(tmp_path: Path, monkeypatch):
     assert "Bash" in preflight["permissions"]["deny"]
 
 
+def test_run_plan_forwards_model_and_timeout(tmp_path: Path, monkeypatch):
+    captured = {}
+
+    def fake_run(prompt: str, *, allowed_tools: list[str], **kwargs: object) -> dict:
+        captured.update(kwargs)
+        return valid_bundle()
+
+    monkeypatch.setitem(orchestrator.AGENTS, "claude", fake_run)
+    monkeypatch.setattr(orchestrator, "serve", lambda *a, **kw: None)
+
+    orchestrator.run_plan(
+        "demo task",
+        agent="claude",
+        sources=[],
+        out_dir=tmp_path / "out",
+        port=7777,
+        open_browser=False,
+        model="opus",
+        timeout=900,
+    )
+
+    assert captured["model"] == "opus"
+    assert captured["timeout"] == 900
+
+
 def test_run_plan_writes_opencode_preflight(tmp_path: Path, monkeypatch):
-    def fake_run(prompt: str, *, allowed_tools: list[str]) -> dict:
+    def fake_run(prompt: str, *, allowed_tools: list[str], **kwargs: object) -> dict:
         return valid_bundle()
 
     monkeypatch.setitem(orchestrator.AGENTS, "opencode", fake_run)
